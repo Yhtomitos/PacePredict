@@ -1,7 +1,7 @@
 """Filter, join, and summarize raw Endomondo archives in one command.
 
 Input: Raw HR/Meta gzip archives, or a joined archive for legacy migration.
-Output: Schema-version-3 summary archive; weather awaits enrichment.
+Output: Schema-version-3 summary archive with optional weather enrichment.
 """
 
 import argparse
@@ -13,11 +13,17 @@ import math
 import shutil
 import sqlite3
 import tempfile
+import time
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -175,6 +181,320 @@ FIELDS = (
     "pace_min_per_mile",
 )
 KM_PER_MILE = 1.609344
+WEATHER_URL = "https://archive-api.open-meteo.com/v1/archive"
+WEATHER_VARIABLES = ("temperature_2m", "relative_humidity_2m")
+
+
+def weather_request(row: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
+    """Map workout metadata to a nearest-hour ERA5 request in UTC.
+
+    Input: Scalar coordinates and timezone-aware workout start.
+    Output: Request parameters and target Unix hour, or None if unavailable.
+    """
+    lat, lon = numeric(row.get("latitude")), numeric(row.get("longitude"))
+    if (
+        lat is None
+        or lon is None
+        or not -90 <= lat <= 90
+        or not -180 <= lon <= 180
+    ):
+        return None
+    try:
+        started = datetime.fromisoformat(
+            str(row.get("started_at_utc")).replace("Z", "+00:00")
+        )
+        if started.utcoffset() is None:
+            return None
+        hour = (
+            started.astimezone(timezone.utc) + timedelta(minutes=30)
+        ).replace(minute=0, second=0, microsecond=0)
+    except (ValueError, OverflowError):
+        return None
+    return {
+        "latitude": round(lat, 4),
+        "longitude": round(lon, 4),
+        "start_date": hour.date().isoformat(),
+        "end_date": hour.date().isoformat(),
+        "hourly": ",".join(WEATHER_VARIABLES),
+        "models": "era5",
+        "timezone": "GMT",
+        "timeformat": "unixtime",
+        "temperature_unit": "celsius",
+    }, int(hour.timestamp())
+
+
+def validate_weather(payload: Any) -> dict[str, Any]:
+    """Validate API structure and units before caching or using a response.
+
+    Input: Decoded Open-Meteo response.
+    Output: Validated response; malformed payloads raise ValueError.
+    """
+    if not isinstance(payload, dict) or payload.get("error"):
+        raise ValueError("Open-Meteo returned an invalid response")
+    hourly, units = payload.get("hourly"), payload.get("hourly_units")
+    if not isinstance(hourly, dict) or not isinstance(units, dict):
+        raise ValueError("Missing hourly weather data or units")
+    if (
+        units.get("temperature_2m") != "°C"
+        or units.get("relative_humidity_2m") != "%"
+    ):
+        raise ValueError("Unexpected weather units")
+    arrays: list[list[Any]] = []
+    for key in ("time", *WEATHER_VARIABLES):
+        values = hourly.get(key)
+        if not isinstance(values, list):
+            raise ValueError("Invalid hourly weather arrays")
+        arrays.append(values)
+    if len({len(values) for values in arrays}) != 1:
+        raise ValueError("Misaligned weather arrays")
+    times = arrays[0]
+    if any(type(value) is not int for value in times) or len(
+        set(times)
+    ) != len(times):
+        raise ValueError("Invalid or duplicate weather timestamps")
+    return payload
+
+
+def retry_delay(error: Exception, attempt: int) -> float:
+    """Honor Retry-After while applying exponential backoff.
+
+    Input: HTTP/network failure and zero-based retry number.
+    Output: Delay in seconds; HTTP dates and numeric headers are supported.
+    """
+    delay = float(2**attempt)
+    if isinstance(error, HTTPError) and error.headers:
+        header = error.headers.get("Retry-After", "")
+        try:
+            return max(delay, float(header))
+        except ValueError:
+            try:
+                return max(
+                    delay,
+                    (
+                        parsedate_to_datetime(header)
+                        - datetime.now(timezone.utc)
+                    ).total_seconds(),
+                )
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return delay
+
+
+class WeatherClient:
+    """Fetch historical weather with durable caching and bounded requests."""
+
+    def __init__(
+        self, connection: sqlite3.Connection, max_requests: int = 1000
+    ):
+        """Initialize a cache connection and per-run HTTP attempt budget."""
+        if max_requests < 0:
+            raise ValueError("Request budget must be nonnegative")
+        self.connection = connection
+        self.max_requests = max_requests
+        self.requests = self.cache_hits = 0
+        self.last_request: float | None = None
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS weather "
+            "(key TEXT PRIMARY KEY, payload TEXT, retrieved_at TEXT)"
+        )
+
+    def fetch(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Fetch one UTC day, retrying 429/5xx and transient network failures.
+
+        Input: Fixed-endpoint query parameters.
+        Output: Validated response; exhausted budgets/errors stop publication.
+        """
+        for attempt in range(5):
+            if self.requests >= self.max_requests:
+                raise RuntimeError(
+                    "Weather request budget reached; rerun with cache"
+                )
+            if self.last_request is not None:
+                time.sleep(
+                    max(0.0, 1.0 - (time.monotonic() - self.last_request))
+                )
+            self.requests += 1
+            self.last_request = time.monotonic()
+            try:
+                # The URL always uses the fixed HTTPS Open-Meteo endpoint.
+                with urlopen(  # nosec B310
+                    WEATHER_URL + "?" + urlencode(params), timeout=30
+                ) as response:
+                    data = response.read(2 * 1024 * 1024 + 1)
+                if len(data) > 2 * 1024 * 1024:
+                    raise ValueError("Weather response too large")
+                return validate_weather(json.loads(data))
+            except (URLError, TimeoutError) as error:
+                if (
+                    isinstance(error, HTTPError)
+                    and error.code != 429
+                    and not 500 <= error.code < 600
+                ):
+                    raise
+                if attempt == 4:
+                    raise
+                time.sleep(retry_delay(error, attempt))
+        raise RuntimeError("Weather retries exhausted")
+
+    def lookup(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Reuse a validated cached response or persist a successful fetch.
+
+        Input: Request parameters, also used as the reproducible cache key.
+        Output: Hourly response; successful requests are committed immediately.
+        """
+        key = json.dumps(params, sort_keys=True)
+        match = self.connection.execute(
+            "SELECT payload FROM weather WHERE key = ?", (key,)
+        ).fetchone()
+        if match is not None:
+            self.cache_hits += 1
+            return validate_weather(json.loads(match[0]))
+        payload = self.fetch(params)
+        self.connection.execute(
+            "INSERT INTO weather VALUES (?, ?, ?)",
+            (
+                key,
+                json.dumps(payload, allow_nan=False),
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+        self.connection.commit()
+        return payload
+
+
+def fill_weather(row: dict[str, Any], client: WeatherClient) -> str:
+    """Fill only missing weather fields using the nearest start-time hour.
+
+    Input: Mutable summary row and cached weather client.
+    Output: Lookup outcome; valid existing measurements remain unchanged.
+    """
+    if all(
+        row.get(key) is not None
+        for key in ("temperature_c", "relative_humidity_pct")
+    ):
+        return "already_complete"
+    request = weather_request(row)
+    if request is None:
+        return "missing_location_or_time"
+    params, hour = request
+    hourly = client.lookup(params)["hourly"]
+    if hour not in hourly["time"]:
+        return "hour_unavailable"
+    index = hourly["time"].index(hour)
+    temperature = numeric(hourly["temperature_2m"][index])
+    humidity = numeric(hourly["relative_humidity_2m"][index], 0)
+    if row.get("temperature_c") is None:
+        row["temperature_c"] = temperature
+    if row.get("relative_humidity_pct") is None:
+        row["relative_humidity_pct"] = (
+            humidity if humidity is not None and humidity <= 100 else None
+        )
+    return "looked_up"
+
+
+def write_weather_rows(
+    source: Path, output: Path, client: WeatherClient
+) -> dict[str, int]:
+    """Stream summary rows through enrichment while preserving IDs and order.
+
+    Input: Summary gzip, staging path, and weather client.
+    Output: Row, missing-field, and lookup counts; invalid schema/IDs fail.
+    """
+    counts: Counter[str] = Counter()
+    seen: set[int] = set()
+    with gzip.open(source, "rb") as incoming, gzip_output(output) as outgoing:
+        while line := incoming.readline(MAX_RECORD_BYTES + 1):
+            if len(line) > MAX_RECORD_BYTES:
+                raise ValueError("Summary record too large")
+            row = json.loads(line)
+            if not isinstance(row, dict) or set(row) != set(FIELDS):
+                raise ValueError("Expected current summary schema")
+            workout_id = identifier(row["workout_id"])
+            identifier(row["user_id"])
+            if workout_id in seen:
+                raise ValueError("Duplicate workout ID")
+            seen.add(workout_id)
+            counts[fill_weather(row, client)] += 1
+            counts["records"] += 1
+            counts["missing_temperature"] += row["temperature_c"] is None
+            counts["missing_humidity"] += row["relative_humidity_pct"] is None
+            outgoing.write(encoded(row))
+            if counts["records"] % 1000 == 0:
+                print(
+                    f"Checked weather for {counts['records']:,} workouts",
+                    flush=True,
+                )
+    return dict(counts)
+
+
+def enrich_weather(
+    source: Path, output: Path, cache: Path, *, max_requests: int = 1000
+) -> dict[str, Any]:
+    """Enrich an existing summary without rebuilding raw datasets.
+
+    Input: Schema-3 archive/manifest, new output, persistent SQLite cache.
+    Output: Enriched gzip/manifest; failures preserve sources and cache.
+    """
+    report_path = output.with_suffix(".build.json")
+    source_report = source.with_suffix(".build.json")
+    paths = (source, source_report, output, report_path, cache)
+    if len({path.resolve() for path in paths}) != len(paths):
+        raise ValueError(
+            "Source, output, manifest, and cache paths must differ"
+        )
+    for path in (output, report_path, cache):
+        if path.resolve().is_relative_to((PROCESSED.parent / "raw").resolve()):
+            raise ValueError("Cannot write inside raw storage")
+    if output.exists() or report_path.exists():
+        raise ValueError("Weather output must be new")
+    report = json.loads(source_report.read_text(encoding="utf-8"))
+    if (
+        report.get("schema_version") != 3
+        or sha256(source) != report["output_sha256"]
+    ):
+        raise ValueError("Expected verified schema-3 summary")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        dir=output.parent, prefix=".combine-"
+    ) as tmp:
+        staging = Path(tmp)
+        with closing(sqlite3.connect(cache)) as connection:
+            client = WeatherClient(connection, max_requests)
+            counts = write_weather_rows(source, staging / "data.gz", client)
+        if counts.get("records", 0) != report["matched_workouts"]:
+            raise ValueError("Enriched count differs from source manifest")
+        complete = not counts.get("missing_temperature", 0) and not counts.get(
+            "missing_humidity", 0
+        )
+        report.update(
+            {
+                "status": "weather_enriched"
+                if complete
+                else "weather_partial",
+                "weather_source_sha256": report["output_sha256"],
+                "output_sha256": sha256(staging / "data.gz"),
+                "weather_definition": {
+                    "provider": "Open-Meteo",
+                    "endpoint": WEATHER_URL,
+                    "model": "era5",
+                    "variables": WEATHER_VARIABLES,
+                    "matching": "Nearest UTC start hour; half-hour ties up",
+                    "coordinates": "Start coordinates rounded to 4 decimals",
+                    "scope": "Start conditions, not workout-period averages",
+                    "attribution": "https://open-meteo.com/ (CC BY 4.0)",
+                    "counts": counts,
+                    "http_attempts": client.requests,
+                    "cache_hits": client.cache_hits,
+                },
+            }
+        )
+        (staging / "report.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8"
+        )
+        publish_file(staging / "data.gz", output)
+        publish_file(staging / "report.json", report_path)
+    return report
 
 
 def index_raw_hr(
@@ -509,7 +829,26 @@ def main() -> None:
         default=PROCESSED / "final/planned-workouts.json.gz",
     )
     parser.add_argument("--replace", action="store_true")
+    parser.add_argument(
+        "--weather-input",
+        type=Path,
+        help="Fill missing weather in an existing summary",
+    )
+    parser.add_argument(
+        "--weather-cache",
+        type=Path,
+        default=PROCESSED / "weather-cache.sqlite",
+    )
+    parser.add_argument(
+        "--max-weather-requests",
+        type=int,
+        default=1000,
+        help="HTTP attempt budget; 0 uses cached responses only",
+    )
     args = parser.parse_args()
+    if args.weather_input is not None:
+        run_weather_command(parser, args)
+        return
     if args.source is not None:
         if args.hr or args.meta:
             parser.error("Use either a joined source or --hr/--meta")
@@ -525,6 +864,25 @@ def main() -> None:
             args.output,
         )
     print("Flattening succeeded")
+
+
+def run_weather_command(parser: argparse.ArgumentParser, args: Any) -> None:
+    """Validate weather-mode flags and dispatch summary enrichment.
+
+    Input: CLI parser and parsed arguments.
+    Output: New weather-enriched summary or an actionable CLI error.
+    """
+    if args.source or args.hr or args.meta or args.replace:
+        parser.error(
+            "--weather-input cannot be combined with raw/migration flags"
+        )
+    enrich_weather(
+        args.weather_input,
+        args.output,
+        args.weather_cache,
+        max_requests=args.max_weather_requests,
+    )
+    print("Weather enrichment succeeded")
 
 
 if __name__ == "__main__":
