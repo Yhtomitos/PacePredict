@@ -80,6 +80,49 @@ Weather remains null for separate enrichment. Measured average heart rate is
 retrospective and must not be assumed available before a planned run.
 Full arrays stay in the input archive when using a distinct output path.
 
+## Weather enrichment
+
+Enrich the current summary without rerunning the raw-data pipeline:
+
+```console
+python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
+```
+
+`test_weather_enrichment.py` mocks all HTTP traffic. It checks UTC/offset and
+midnight matching, invalid metadata, existing-value preservation, cache reuse,
+resumption after a request-budget interruption, API units and array validation,
+429 exponential backoff, partial weather, counts, checksums, and source safety.
+Normal CI never downloads weather.
+
+The fixed [Open-Meteo historical API](https://open-meteo.com/en/docs/historical-weather-api)
+request uses ERA5, hourly `temperature_2m` (Celsius) and
+`relative_humidity_2m` (percent), UTC, and Unix timestamps. Coordinates are
+rounded to four decimals; the nearest start hour is selected, with half-hour
+ties rounded upward, including across midnight. These are modelled start
+conditions, not measured weather or workout-duration averages. Missing metadata,
+missing hours, null values, and out-of-range humidity remain null. Existing
+non-null fields are preserved. The manifest reports complete/partial status,
+missing-field counts, model, matching method, provider, and source checksum.
+
+Successful daily responses, request parameters, grid metadata, and retrieval
+times persist in the ignored `processed/weather-cache.sqlite` file. Override
+with `--weather-cache PATH`; the cache contains location metadata and stays
+local. Entries have no expiry. Successful responses survive interrupted jobs.
+Malformed responses and permanent API errors stop the job without publishing.
+
+Each uncached HTTP attempt is spaced at least one second apart. A run defaults
+to at most 1,000 attempts (`--max-weather-requests N`, or 0 for cache-only).
+Reaching that budget stops publication; rerun the same command to reuse cached
+progress. Retries count toward the budget. Transient network errors, HTTP 429,
+and HTTP 5xx receive up to five attempts with exponential backoff and
+`Retry-After` support. Other HTTP errors fail immediately.
+
+The free API is for non-commercial use and currently limits requests to fewer
+than 10,000/day, 5,000/hour, and 600/minute; track cumulative usage across runs
+and other applications sharing your IP. The per-run budget does not track
+daily usage. See [Open-Meteo terms](https://open-meteo.com/en/terms).
+Retain the manifest's Open-Meteo attribution (CC BY 4.0) when sharing results.
+
 Keep application-code fixes on their relevant feature branch. This test branch
 is based on the filtering branch so these checks can exercise its current code.
 CI checks formatting; it does not rewrite source files.

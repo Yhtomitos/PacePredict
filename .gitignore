@@ -17,3 +17,6 @@
 .venv*/
 __pycache__/
 .ruff_cache/
+
+# Persistent Open-Meteo responses and SQLite sidecars stay local.
+/training-data/model-training/processed/weather-cache.sqlite*

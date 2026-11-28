@@ -87,5 +87,27 @@ repository-relative paths when running from the repository root. Migration
 checks the source manifest/checksum; only migration accepts `--replace`.
 The former separate filter, combine, join, and flatten scripts were removed.
 
+## Fill temperature and humidity
+
+Run from the repository root:
+
+```console
+python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
+```
+
+This writes a separate schema-version-3 archive and manifest, filling missing
+weather using Open-Meteo ERA5 conditions at the nearest UTC start hour. Source
+rows, non-weather fields, and existing weather values are preserved. Workouts
+without valid coordinates/time or available weather retain nulls; the manifest
+reports missing counts and partial status. These are start-condition estimates,
+not workout-period averages. No weather download occurs during raw processing
+unless this separate enrichment command is invoked.
+
+The persistent local `processed/weather-cache.sqlite` stores successful
+responses and provenance. A default 1,000-attempt run budget prevents an
+unbounded download; an interrupted/budget-limited run can resume by rerunning
+the same command with the same cache. See [weather instructions](../../../tests/README.md#weather-enrichment)
+for limits, retry behavior, attribution, and cache handling.
+
 The upstream [FitRec dataset page](https://cseweb.ucsd.edu/~jmcauley/datasets/fitrec.html)
 describes academic-use and redistribution restrictions.
