@@ -45,7 +45,7 @@ they do not validate schema-version-3 summaries.
 For the full pipeline, run one command from the repository root:
 
 ```console
-python -m scripts.endomondo_process_dataset
+python -m scripts.endomondo_process_dataset --summary-only
 ```
 
 Defaults read `raw/endomondoHR.json.gzip` and `raw/endomondoMeta.json.gzip`
@@ -119,8 +119,8 @@ and HTTP 5xx receive up to five attempts with exponential backoff and
 
 The free API is for non-commercial use and currently limits requests to fewer
 than 10,000/day, 5,000/hour, and 600/minute; track cumulative usage across runs
-and other applications sharing your IP. The per-run budget does not track
-daily usage. See [Open-Meteo terms](https://open-meteo.com/en/terms).
+and other applications sharing your IP. The cache also tracks attempts and caps them at 9,000 per rolling 24 hours.
+This does not account for other applications or separate cache files. See [Open-Meteo terms](https://open-meteo.com/en/terms).
 Retain the manifest's Open-Meteo attribution (CC BY 4.0) when sharing results.
 
 ## Stratified train/test split
@@ -223,3 +223,12 @@ References: [Ruff](https://docs.astral.sh/ruff/),
 [Semgrep rule tests](https://semgrep.dev/docs/writing-rules/testing-rules),
 [pip-audit](https://github.com/pypa/pip-audit),
 [CodeQL](https://github.com/github/codeql-action).
+
+## Default complete pipeline and console status
+
+Running the processor without a stage flag now executes raw summary, weather,
+and stratified split stages in order. See the [local processing guide](../README.md#complete-processing-locally).
+`test_complete_pipeline.py` covers completion, verified stage reuse, console
+status, request-budget interruption, and cache-backed resumption.
+All HTTP calls in these tests are mocked. `--summary-only` preserves the
+previous raw-to-summary behavior.

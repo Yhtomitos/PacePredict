@@ -1,7 +1,8 @@
-"""Filter, join, and summarize raw Endomondo archives in one command.
+"""Build, enrich, and split Endomondo datasets with console progress.
 
-Input: Raw HR/Meta gzip archives, or a joined archive for legacy migration.
-Output: Schema-version-3 summary archive with optional weather enrichment.
+Input: Raw HR/Meta archives or verified reusable pipeline artifacts.
+Output: Summary, weather-enriched pool, and training/testing partitions.
+Use --summary-only to stop before network retrieval and stratified splitting.
 """
 
 import argparse
@@ -10,6 +11,7 @@ import gzip
 import hashlib
 import json
 import math
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -31,12 +33,58 @@ ROOT = Path(__file__).resolve().parents[1]
 PROCESSED = ROOT / "training-data/model-training/processed"
 MAX_RECORD_BYTES = 8 * 1024 * 1024
 REMOVED_FIELDS = {"calories", "hydration", "weather"}
+LITERAL_TOKENS = re.compile(
+    r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|\b(?:None|True|False)\b"
+)
 
 
-def records(path: Path) -> Iterator[dict[str, Any]]:
+def status(message: str, **details: Any) -> None:
+    """Print an immediately flushed, UTC-timestamped console status.
+
+    Input: Stage description and non-sensitive progress counters.
+    Output: A console line suitable for an interactive run or redirected log.
+    """
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    suffix = " ".join(f"{key}={value}" for key, value in details.items())
+    print(
+        f"[{stamp}] {message}" + (f" | {suffix}" if suffix else ""), flush=True
+    )
+
+
+def json_literal_token(match: re.Match[str]) -> str:
+    """Translate a quoted Python string or constant to its JSON equivalent.
+
+    Input: Lexical token outside other strings; escapes stay within the token.
+    Output: JSON token, without evaluating expressions or numeric arrays.
+    """
+    token = match.group()
+    constants = {"None": "null", "True": "true", "False": "false"}
+    return (
+        constants[token]
+        if token in constants
+        else json.dumps(ast.literal_eval(token))
+    )
+
+
+def parse_source_record(text: str) -> Any:
+    """Parse JSON or Python literals with a fast JSON-compatible path.
+
+    Input: Bounded text containing one source record.
+    Output: Parsed literal; unusual Python literals use the original parser.
+    """
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        try:
+            return json.loads(LITERAL_TOKENS.sub(json_literal_token, text))
+        except (ValueError, SyntaxError):
+            return ast.literal_eval(text)
+
+
+def records(path: Path, *, fast: bool = True) -> Iterator[dict[str, Any]]:
     """Read bounded source records, rejecting malformed input.
 
-    Input: Path to a gzip archive.
+    Input: Gzip archive and optional numeric-array parsing acceleration.
     Output: Iterator of dictionaries; malformed input raises ValueError.
     """
     with gzip.open(path, "rb") as stream:
@@ -46,7 +94,12 @@ def records(path: Path) -> Iterator[dict[str, Any]]:
             if len(line) > MAX_RECORD_BYTES:
                 raise ValueError(f"{path.name}:{number}: record too large")
             try:
-                value = ast.literal_eval(line.decode("utf-8"))
+                text = line.decode("utf-8")
+                value = (
+                    parse_source_record(text)
+                    if fast
+                    else ast.literal_eval(text)
+                )
             except (SyntaxError, ValueError, UnicodeError) as error:
                 raise ValueError(
                     f"{path.name}:{number}: invalid dictionary"
@@ -287,6 +340,7 @@ def split_dataset(
     Input: Verified summary, new paths, count, seed, and missing-data policy.
     Output: Partition archives and manifests; original stays an unsplit pool.
     """
+    status("Stratified split started", testing_records=test_size, seed=seed)
     destinations = (
         training,
         training.with_suffix(".build.json"),
@@ -329,6 +383,12 @@ def split_dataset(
     if len(seen) != report["matched_workouts"]:
         raise ValueError("Source count differs from manifest")
     quotas = allocate_strata(groups, test_size, seed)
+    status(
+        "Strata allocated",
+        strata=len(groups),
+        training_records=len(seen) - test_size,
+        testing_records=test_size,
+    )
     selected = {
         workout_id
         for key, ids in groups.items()
@@ -540,6 +600,47 @@ class WeatherClient:
             "CREATE TABLE IF NOT EXISTS weather "
             "(key TEXT PRIMARY KEY, payload TEXT, retrieved_at TEXT)"
         )
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS weather_attempts (timestamp REAL)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS weather_attempt_time "
+            "ON weather_attempts(timestamp)"
+        )
+
+    def begin_request(self) -> None:
+        """Enforce per-run and rolling-day budgets before each HTTP attempt.
+
+        Input: Client counters and durable request history in this cache.
+        Output: Recorded attempt; quota exhaustion raises RuntimeError.
+        """
+        if self.requests >= self.max_requests:
+            raise RuntimeError(
+                "Weather request budget reached; rerun with cache"
+            )
+        recent = self.connection.execute(
+            "SELECT count(*) FROM weather_attempts WHERE timestamp > ?",
+            (time.time() - 86400,),
+        ).fetchone()[0]
+        if recent >= 9000:
+            raise RuntimeError(
+                "Local 24-hour weather limit reached; wait before resuming"
+            )
+        if self.last_request is not None:
+            time.sleep(max(0.0, 1.0 - (time.monotonic() - self.last_request)))
+        self.requests += 1
+        self.last_request = time.monotonic()
+        self.connection.execute(
+            "INSERT INTO weather_attempts VALUES (?)", (time.time(),)
+        )
+        self.connection.commit()
+        if self.requests == 1 or self.requests % 25 == 0:
+            status(
+                "Retrieving weather",
+                http_attempts=self.requests,
+                budget=self.max_requests,
+                cache_hits=self.cache_hits,
+            )
 
     def fetch(self, params: dict[str, Any]) -> dict[str, Any]:
         """Fetch one UTC day, retrying 429/5xx and transient network failures.
@@ -548,16 +649,7 @@ class WeatherClient:
         Output: Validated response; exhausted budgets/errors stop publication.
         """
         for attempt in range(5):
-            if self.requests >= self.max_requests:
-                raise RuntimeError(
-                    "Weather request budget reached; rerun with cache"
-                )
-            if self.last_request is not None:
-                time.sleep(
-                    max(0.0, 1.0 - (time.monotonic() - self.last_request))
-                )
-            self.requests += 1
-            self.last_request = time.monotonic()
+            self.begin_request()
             try:
                 # The URL always uses the fixed HTTPS Open-Meteo endpoint.
                 with urlopen(  # nosec B310
@@ -576,7 +668,13 @@ class WeatherClient:
                     raise
                 if attempt == 4:
                     raise
-                time.sleep(retry_delay(error, attempt))
+                delay = retry_delay(error, attempt)
+                status(
+                    "Weather request retry",
+                    retry=attempt + 1,
+                    wait_seconds=round(delay, 1),
+                )
+                time.sleep(delay)
         raise RuntimeError("Weather retries exhausted")
 
     def lookup(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -645,6 +743,7 @@ def write_weather_rows(
     """
     counts: Counter[str] = Counter()
     seen: set[int] = set()
+    last_status = time.monotonic()
     with gzip.open(source, "rb") as incoming, gzip_output(output) as outgoing:
         while line := incoming.readline(MAX_RECORD_BYTES + 1):
             if len(line) > MAX_RECORD_BYTES:
@@ -662,11 +761,19 @@ def write_weather_rows(
             counts["missing_temperature"] += row["temperature_c"] is None
             counts["missing_humidity"] += row["relative_humidity_pct"] is None
             outgoing.write(encoded(row))
-            if counts["records"] % 1000 == 0:
-                print(
-                    f"Checked weather for {counts['records']:,} workouts",
-                    flush=True,
+            if (
+                counts["records"] % 1000 == 0
+                or time.monotonic() - last_status >= 10
+            ):
+                status(
+                    "Weather row progress",
+                    records=counts["records"],
+                    http_attempts=client.requests,
+                    cache_hits=client.cache_hits,
+                    missing_temperature=counts["missing_temperature"],
+                    missing_humidity=counts["missing_humidity"],
                 )
+                last_status = time.monotonic()
     return dict(counts)
 
 
@@ -678,6 +785,7 @@ def enrich_weather(
     Input: Schema-3 archive/manifest, new output, persistent SQLite cache.
     Output: Enriched gzip/manifest; failures preserve sources and cache.
     """
+    status("Weather enrichment: validating input")
     report_path = output.with_suffix(".build.json")
     source_report = source.with_suffix(".build.json")
     paths = (source, source_report, output, report_path, cache)
@@ -698,6 +806,11 @@ def enrich_weather(
         raise ValueError("Expected verified schema-3 summary")
     output.parent.mkdir(parents=True, exist_ok=True)
     cache.parent.mkdir(parents=True, exist_ok=True)
+    status(
+        "Weather enrichment started",
+        records=report["matched_workouts"],
+        http_budget=max_requests,
+    )
     with tempfile.TemporaryDirectory(
         dir=output.parent, prefix=".combine-"
     ) as tmp:
@@ -737,6 +850,13 @@ def enrich_weather(
         )
         publish_file(staging / "data.gz", output)
         publish_file(staging / "report.json", report_path)
+    status(
+        "Weather enrichment published",
+        result=report["status"],
+        records=counts.get("records", 0),
+        missing_temperature=counts.get("missing_temperature", 0),
+        missing_humidity=counts.get("missing_humidity", 0),
+    )
     return report
 
 
@@ -752,6 +872,7 @@ def index_raw_hr(
         "CREATE TABLE hr (id INTEGER PRIMARY KEY, data BLOB, matched INTEGER)"
     )
     scanned = selected = 0
+    last_status = time.monotonic()
     for row in records(source):
         scanned += 1
         if row.get("sport") == "run":
@@ -760,8 +881,11 @@ def index_raw_hr(
                 (identifier(row.get("id")), encoded(row)),
             )
             selected += 1
-        if scanned % 10_000 == 0:
-            print(f"Scanned {scanned:,} raw HR records", flush=True)
+        if scanned % 10_000 == 0 or time.monotonic() - last_status >= 10:
+            status(
+                "HR scan progress", raw_records=scanned, outdoor_runs=selected
+            )
+            last_status = time.monotonic()
     connection.commit()
     connection.execute("CREATE TABLE seen (id INTEGER PRIMARY KEY)")
     return {"raw_hr_records": scanned, "hr_records": selected}
@@ -776,9 +900,18 @@ def summarize_matches(
     Output: Reconciled counts; mismatched users or duplicate IDs fail.
     """
     scanned = selected = matched = 0
+    last_status = time.monotonic()
     with gzip_output(destination) as stream:
-        for meta in records(source):
+        for meta in records(source, fast=False):
             scanned += 1
+            if time.monotonic() - last_status >= 10:
+                status(
+                    "Meta scan progress",
+                    raw_records=scanned,
+                    outdoor_runs=selected,
+                    matched_workouts=matched,
+                )
+                last_status = time.monotonic()
             if meta.get("sport") != "run":
                 continue
             selected += 1
@@ -816,6 +949,7 @@ def build_from_raw(
     Input: Raw gzip archives and a new output path outside raw storage.
     Output: Summary gzip and manifest; temporary index is always cleaned up.
     """
+    status("Raw processing started", hr=hr_path.name, meta=meta_path.name)
     report_path = output.with_suffix(".build.json")
     sources = {hr_path.resolve(), meta_path.resolve()}
     if len(sources) != 2:
@@ -831,38 +965,64 @@ def build_from_raw(
     ) as directory:
         staging = Path(directory)
         with closing(sqlite3.connect(staging / "index.sqlite")) as connection:
+            status("Stage 1: filter and index raw HR workouts")
             counts = index_raw_hr(connection, hr_path)
+            status(
+                "Stage 2: filter Meta, join workouts, and summarize", **counts
+            )
             counts.update(
                 summarize_matches(connection, meta_path, staging / "data.gz")
             )
         if not counts["matched_workouts"]:
             raise ValueError("No matching outdoor running workouts")
-        report = {
-            "schema_version": 3,
-            "status": "weather_pending",
-            "required_fields": FIELDS,
-            **counts,
-            "source_sha256": {
-                "hr": sha256(hr_path),
-                "meta": sha256(meta_path),
-            },
-            "output_sha256": sha256(staging / "data.gz"),
-            "record_order": "Outdoor Meta source order; inner join by ID",
-            "filter": "sport == run in both sources; treadmill excluded",
-            "overlap_precedence": "Meta overwrites HR except timestamps",
-            "pace_definition": (
-                "Meta seconds / 60 / (Meta kilometres / 1.609344)"
-            ),
-            "heart_rate_definition": "Trapezoidal time-weighted measured BPM",
-            "coordinate_definition": "First valid paired coordinates",
-            "missing_values": "Null; no imputation or measurement filtering",
-            "weather_definition": "Null pending separate enrichment",
-        }
-        (staging / "report.json").write_text(
-            json.dumps(report, indent=2) + "\n", encoding="utf-8"
-        )
-        publish_file(staging / "data.gz", output)
-        publish_file(staging / "report.json", report_path)
+        return publish_raw_build(hr_path, meta_path, output, staging, counts)
+
+
+def publish_raw_build(
+    hr_path: Path,
+    meta_path: Path,
+    output: Path,
+    staging: Path,
+    counts: dict[str, int],
+) -> dict[str, Any]:
+    """Publish a completed raw build from its verified staging directory.
+
+    Input: Source paths, staged summary, output path, and reconciled counts.
+    Output: Published gzip archive and reproducibility manifest.
+    """
+    status("Stage 3: calculate raw-source and output checksums")
+    report_path = output.with_suffix(".build.json")
+    report = {
+        "schema_version": 3,
+        "status": "weather_pending",
+        "required_fields": FIELDS,
+        **counts,
+        "source_sha256": {
+            "hr": sha256(hr_path),
+            "meta": sha256(meta_path),
+        },
+        "output_sha256": sha256(staging / "data.gz"),
+        "record_order": "Outdoor Meta source order; inner join by ID",
+        "filter": "sport == run in both sources; treadmill excluded",
+        "overlap_precedence": "Meta overwrites HR except timestamps",
+        "pace_definition": (
+            "Meta seconds / 60 / (Meta kilometres / 1.609344)"
+        ),
+        "heart_rate_definition": "Trapezoidal time-weighted measured BPM",
+        "coordinate_definition": "First valid paired coordinates",
+        "missing_values": "Null; no imputation or measurement filtering",
+        "weather_definition": "Null pending separate enrichment",
+    }
+    (staging / "report.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
+    )
+    publish_file(staging / "data.gz", output)
+    publish_file(staging / "report.json", report_path)
+    status(
+        "Summary published",
+        records=report["matched_workouts"],
+        compressed_bytes=output.stat().st_size,
+    )
     return report
 
 
@@ -1051,10 +1211,10 @@ def write_flattened(source: Path, destination: Path) -> int:
 
 
 def main() -> None:
-    """Build from raw sources or migrate a joined archive from the CLI.
+    """Run the complete pipeline or an explicitly selected processing stage.
 
-    Input: Optional --hr/--meta/--output or legacy joined source argument.
-    Output: Summary gzip archive and reproducibility manifest.
+    Input: Optional source, stage, path, budget, and splitting arguments.
+    Output: Pipeline artifacts and immediate console status messages.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1072,6 +1232,16 @@ def main() -> None:
         default=PROCESSED / "final/planned-workouts.json.gz",
     )
     parser.add_argument("--replace", action="store_true")
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="Build a summary without weather or splitting",
+    )
+    parser.add_argument(
+        "--weather-output",
+        type=Path,
+        default=PROCESSED / "final/weather-workouts.json.gz",
+    )
     parser.add_argument(
         "--weather-input",
         type=Path,
@@ -1109,6 +1279,11 @@ def main() -> None:
     if args.weather_input is not None:
         run_weather_command(parser, args)
         return
+    if args.source is None and not args.summary_only:
+        if args.replace:
+            parser.error("--replace is migration-only")
+        run_complete_command(args)
+        return
     if args.source is not None:
         if args.hr or args.meta:
             parser.error("Use either a joined source or --hr/--meta")
@@ -1124,6 +1299,137 @@ def main() -> None:
             args.output,
         )
     print("Flattening succeeded")
+
+
+def verified_summary(path: Path) -> dict[str, Any]:
+    """Check an existing summary before reusing a completed pipeline stage.
+
+    Input: Dataset path and adjacent schema-version-3 manifest.
+    Output: Verified manifest; corrupt or inconsistent stages raise ValueError.
+    """
+    report = json.loads(
+        path.with_suffix(".build.json").read_text(encoding="utf-8")
+    )
+    if (
+        report.get("schema_version") != 3
+        or sha256(path) != report["output_sha256"]
+    ):
+        raise ValueError(
+            "Existing pipeline artifact failed checksum/schema verification"
+        )
+    ids = [row["workout_id"] for row in summary_rows(path)]
+    if len(ids) != report["matched_workouts"] or len(set(ids)) != len(ids):
+        raise ValueError(
+            "Existing pipeline artifact has inconsistent counts/IDs"
+        )
+    return report
+
+
+def run_complete_command(args: Any) -> None:
+    """Run summary generation, weather retrieval, and stratified splitting.
+
+    Input: CLI arguments; verified stages and cache are reused.
+    Output: Training/testing datasets, or an explicit resumable failure status.
+    """
+    status("Complete dataset pipeline started")
+    paths = (
+        args.output,
+        args.weather_output,
+        args.training_output,
+        args.testing_output,
+    )
+    if len({path.resolve() for path in paths}) != len(paths):
+        raise ValueError("Pipeline outputs must have distinct paths")
+    summary = prepare_summary(args)
+    if args.weather_output.exists():
+        weather = verified_summary(args.weather_output)
+        if weather.get("weather_source_sha256") != summary["output_sha256"]:
+            raise ValueError(
+                "Existing weather dataset belongs to another summary"
+            )
+        status(
+            "Reusing verified weather dataset",
+            records=weather["matched_workouts"],
+        )
+    else:
+        status("Next stage: retrieve temperature and humidity")
+        weather = enrich_weather(
+            args.output,
+            args.weather_output,
+            args.weather_cache,
+            max_requests=args.max_weather_requests,
+        )
+    status(
+        "Next stage: stratified training/testing split",
+        test_size=args.test_size,
+    )
+    prepare_partitions(args, weather)
+    status(
+        "COMPLETE: training/testing datasets published",
+        training_records=weather["matched_workouts"] - args.test_size,
+        testing_records=args.test_size,
+    )
+
+
+def prepare_summary(args: Any) -> dict[str, Any]:
+    """Build the raw summary or reuse a verified existing summary.
+
+    Input: Pipeline CLI arguments with summary and optional raw-source paths.
+    Output: Verified summary build manifest.
+    """
+    if args.output.exists():
+        report = verified_summary(args.output)
+        status("Reusing verified summary", records=report["matched_workouts"])
+        return report
+    raw = PROCESSED.parent / "raw"
+    return build_from_raw(
+        args.hr or raw / "endomondoHR.json.gzip",
+        args.meta or raw / "endomondoMeta.json.gzip",
+        args.output,
+    )
+
+
+def prepare_partitions(args: Any, weather: dict[str, Any]) -> None:
+    """Create the split or verify an already completed matching split.
+
+    Input: Pipeline arguments and verified weather manifest.
+    Output: New partitions or confirmed reusable existing partitions.
+    """
+    paths = (args.training_output, args.testing_output)
+    if not any(path.exists() for path in paths):
+        split_dataset(
+            args.weather_output,
+            *paths,
+            test_size=args.test_size,
+            seed=args.split_seed,
+            allow_missing_weather=args.allow_missing_weather,
+        )
+        return
+    reports = [verified_summary(path) for path in paths]
+    for report in reports:
+        split = report.get("split", {})
+        expected = (weather["output_sha256"], args.split_seed, args.test_size)
+        actual = (
+            split.get("source_sha256"),
+            split.get("seed"),
+            split.get("test_records"),
+        )
+        if actual != expected:
+            raise ValueError(
+                "Existing partitions use another dataset or split"
+            )
+    train_ids, test_ids = [
+        {row["workout_id"] for row in summary_rows(path)} for path in paths
+    ]
+    if (
+        train_ids & test_ids
+        or len(test_ids) != args.test_size
+        or len(train_ids | test_ids) != weather["matched_workouts"]
+    ):
+        raise ValueError(
+            "Existing partitions overlap or have wrong total count"
+        )
+    status("Reusing verified training/testing partitions")
 
 
 def run_weather_command(parser: argparse.ArgumentParser, args: Any) -> None:
@@ -1173,4 +1479,15 @@ def run_split_command(parser: argparse.ArgumentParser, args: Any) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        EOFError,
+        sqlite3.Error,
+    ) as error:
+        status("STOPPED: dataset pipeline is not complete", reason=str(error))
+        status("Keep the cache; rerun this command to resume cached progress")
+        raise SystemExit(1) from error

@@ -1,18 +1,6 @@
 {
   "schema_version": 3,
   "status": "weather_pending",
-  "hr_records": 117902,
-  "meta_records": 347558,
-  "matched_workouts": 117902,
-  "unmatched_hr": 0,
-  "unmatched_meta": 229656,
-  "source_sha256": {
-    "hr": "226f2b2cdc1521d8c261b67cf2c277d3fe5a8d42a1ef99afb1a0ce893c13711b",
-    "meta": "2ffca7250b6ce9a975a7a61fc6e848a7b82934ffb01869eebf36467e815cfc84"
-  },
-  "output_sha256": "54385f584ac4738ec7c50468718468aabb8a28098bb1f9cc46758982001f4c17",
-  "record_order": "Meta source order; join by workout_id, not line number",
-  "cleaning": "No pace, duration, elevation, or heart-rate filtering",
   "required_fields": [
     "workout_id",
     "user_id",
@@ -27,10 +15,24 @@
     "relative_humidity_pct",
     "pace_min_per_mile"
   ],
-  "flattened_from_sha256": "2334ed9c6e97e635a2cd2df2c27d5da1cb8a174503d8ede7da0ab9ae0086b004",
-  "pace_definition": "duration seconds / 60 / distance miles",
-  "heart_rate_definition": "Trapezoidal BPM average; invalid arrays yield null; measured during workout, unavailable before a planned run",
-  "coordinate_definition": "First valid paired HR coordinates",
-  "missing_values": "Null; no imputation or row removal",
+  "raw_hr_records": 253020,
+  "hr_records": 117902,
+  "raw_meta_records": 962190,
+  "meta_records": 347558,
+  "matched_workouts": 117902,
+  "unmatched_hr": 0,
+  "unmatched_meta": 229656,
+  "source_sha256": {
+    "hr": "3d3134cacaff04b0fd3e571c53e259dd293e3e940b26b7fd947676b858b277e0",
+    "meta": "f12633face23309eb4b2b12221965d1949421bd1bf3c6607803cddd60b2a8469"
+  },
+  "output_sha256": "74cc21ed201a51b82d7cb4638a061da7c6285d9f0802eac3cd59c83d58d08888",
+  "record_order": "Outdoor Meta source order; inner join by ID",
+  "filter": "sport == run in both sources; treadmill excluded",
+  "overlap_precedence": "Meta overwrites HR except timestamps",
+  "pace_definition": "Meta seconds / 60 / (Meta kilometres / 1.609344)",
+  "heart_rate_definition": "Trapezoidal time-weighted measured BPM",
+  "coordinate_definition": "First valid paired coordinates",
+  "missing_values": "Null; no imputation or measurement filtering",
   "weather_definition": "Null pending separate enrichment"
 }

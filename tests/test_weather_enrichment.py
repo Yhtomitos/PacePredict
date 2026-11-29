@@ -5,6 +5,7 @@ import gzip
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from email.message import Message
@@ -181,6 +182,17 @@ class WeatherTests(unittest.TestCase):
         client = WeatherClient(self.connection, 0)
         with patch(MODULE + ".urlopen") as opening:
             with self.assertRaisesRegex(RuntimeError, "budget"):
+                client.fetch({})
+            opening.assert_not_called()
+
+    def test_daily_attempt_guard_persists_across_clients(self):
+        self.connection.executemany(
+            "INSERT INTO weather_attempts VALUES (?)", [(time.time(),)] * 9000
+        )
+        self.connection.commit()
+        client = WeatherClient(self.connection)
+        with patch(MODULE + ".urlopen") as opening:
+            with self.assertRaisesRegex(RuntimeError, "24-hour"):
                 client.fetch({})
             opening.assert_not_called()
 
