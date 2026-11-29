@@ -241,6 +241,278 @@ WEATHER_URL = "https://archive-api.open-meteo.com/v1/archive"
 WEATHER_VARIABLES = ("temperature_2m", "relative_humidity_2m")
 ERA5_DATASET = "reanalysis-era5-single-levels"
 ERA5_VARIABLES = ("2m_temperature", "2m_dewpoint_temperature")
+CLOUD_ERA5_URL = (
+    "https://storage.googleapis.com/gcp-public-data-arco-era5/ar/"
+    "full_37-1h-0p25deg-chunk-1.zarr-v3/"
+)
+
+
+def cloud_fetch(key: str) -> bytes:
+    """Read one public ERA5 object with bounded memory and backoff.
+
+    Input: Internally generated relative object key on the fixed HTTPS host.
+    Output: At most 8 MiB of bytes; no downloaded field is written to disk.
+    """
+    for attempt in range(5):
+        try:
+            # The host is fixed; keys are metadata paths or integer indices.
+            with urlopen(CLOUD_ERA5_URL + key, timeout=60) as response:  # nosec B310
+                payload = response.read(MAX_RECORD_BYTES + 1)
+            if len(payload) > MAX_RECORD_BYTES:
+                raise ValueError("Cloud object exceeds the 8 MiB limit")
+            return payload
+        except (HTTPError, URLError) as error:
+            if isinstance(error, HTTPError) and error.code not in (
+                429,
+                500,
+                502,
+                503,
+                504,
+            ):
+                raise
+            if attempt == 4:
+                raise
+            delay = retry_delay(error, attempt)
+            status(
+                "Cloud request retry", retry=attempt + 1, wait_seconds=delay
+            )
+            time.sleep(delay)
+    raise RuntimeError("Cloud request retry limit exceeded")
+
+
+def cloud_modules() -> tuple[Any, Any]:
+    """Load the optional scalar-extraction dependencies on demand.
+
+    Input: Installed NumPy and numcodecs packages.
+    Output: Modules or actionable dependency error.
+    """
+    try:
+        return (
+            importlib.import_module("numpy"),
+            importlib.import_module("numcodecs"),
+        )
+    except ImportError as error:
+        raise RuntimeError(
+            "Install tests/tooling/requirements-cloud-benchmark.txt "
+            "using Python 3.11+ for cloud ERA5 processing"
+        ) from error
+
+
+def cloud_validate_layout() -> dict[str, Any]:
+    """Check cloud coordinates, epoch, dimensions, units, and compression.
+
+    Input: Small public metadata and coordinate objects, not weather fields.
+    Output: Verified metadata for provenance and safe subsequent indexing.
+    """
+    numpy, codecs = cloud_modules()
+    metadata = {}
+    for variable in ERA5_VARIABLES:
+        meta = json.loads(cloud_fetch(variable + "/.zarray"))
+        attrs = json.loads(cloud_fetch(variable + "/.zattrs"))
+        if (
+            meta["chunks"] != [1, 721, 1440]
+            or meta["dtype"] != "<f4"
+            or meta["order"] != "C"
+            or meta["filters"] is not None
+            or meta["compressor"]["id"] != "blosc"
+            or attrs["_ARRAY_DIMENSIONS"] != ["time", "latitude", "longitude"]
+            or attrs["units"] != "K"
+        ):
+            raise ValueError("Unsupported cloud ERA5 layout")
+        metadata[variable] = {"array": meta, "attributes": attrs}
+    for variable, expected in (
+        ("latitude", numpy.linspace(90, -90, 721)),
+        ("longitude", numpy.arange(1440) / 4),
+    ):
+        meta = json.loads(cloud_fetch(variable + "/.zarray"))
+        values = numpy.frombuffer(
+            codecs.Blosc().decode(cloud_fetch(variable + "/0")),
+            dtype=meta["dtype"],
+        )
+        if not numpy.array_equal(values, expected):
+            raise ValueError("Unexpected cloud ERA5 coordinate orientation")
+    attrs = json.loads(cloud_fetch("time/.zattrs"))
+    if attrs["units"] != "hours since 1900-01-01 00:00:00":
+        raise ValueError("Unexpected cloud ERA5 time epoch")
+    metadata["time"] = attrs
+    return metadata
+
+
+def cloud_point(row: dict[str, Any]) -> tuple[int, int, int] | None:
+    """Map a workout to a UTC hour and nearest global grid indices.
+
+    Input: Summary coordinates and start timestamp.
+    Output: Unix hour, descending latitude index, cyclic longitude index.
+    """
+    request = weather_request(row)
+    if request is None:
+        return None
+    params, hour = request
+    return (
+        hour,
+        min(720, max(0, round((90 - params["latitude"]) * 4))),
+        round((params["longitude"] % 360) * 4) % 1440,
+    )
+
+
+def cloud_initialize(
+    connection: sqlite3.Connection, source: Path, digest: str
+) -> None:
+    """Bind a resumable scalar cache to one exact workout summary and store.
+
+    Input: Open local database, source archive, and verified source checksum.
+    Output: Unique required grid points and atomic progress tables.
+    """
+    connection.executescript(
+        "CREATE TABLE IF NOT EXISTS metadata "
+        "(key TEXT PRIMARY KEY, value TEXT);"
+        "CREATE TABLE IF NOT EXISTS points (hour INTEGER, lat INTEGER, "
+        "lon INTEGER, PRIMARY KEY(hour, lat, lon));"
+        "CREATE TABLE IF NOT EXISTS jobs (hour INTEGER, variable TEXT, "
+        "sha256 TEXT, bytes INTEGER, retrieved_at TEXT, "
+        "PRIMARY KEY(hour, variable));"
+        "CREATE TABLE IF NOT EXISTS scalars (hour INTEGER, variable TEXT, "
+        "lat INTEGER, lon INTEGER, value REAL, "
+        "PRIMARY KEY(hour, variable, lat, lon));"
+    )
+    binding = encoded({"source_sha256": digest, "store": CLOUD_ERA5_URL})
+    existing = connection.execute(
+        "SELECT value FROM metadata WHERE key='binding'"
+    ).fetchone()
+    if existing:
+        if existing[0] != binding:
+            raise ValueError(
+                "Cloud scalar cache belongs to another source/store"
+            )
+        return
+    points = {
+        point
+        for row in summary_rows(source)
+        if (point := cloud_point(row)) is not None
+    }
+    if not points:
+        raise ValueError("No workouts have valid coordinates and time")
+    connection.executemany(
+        "INSERT INTO points VALUES (?, ?, ?)", sorted(points)
+    )
+    connection.execute(
+        "INSERT INTO metadata VALUES ('binding', ?)", (binding,)
+    )
+    connection.commit()
+
+
+def cloud_extract_field(
+    connection: sqlite3.Connection, hour: int, variable: str
+) -> int:
+    """Download one field, retain only required scalars, and release arrays.
+
+    Input: Required hour/variable and transaction-locked scalar database.
+    Output: Transferred bytes; scalar values and object provenance in SQLite.
+    """
+    numpy, codecs = cloud_modules()
+    epoch = int(datetime(1900, 1, 1, tzinfo=timezone.utc).timestamp())
+    index = (hour - epoch) // 3600
+    payload = cloud_fetch(f"{variable}/{index}.0.0")
+    raw = codecs.Blosc().decode(payload)
+    array = numpy.frombuffer(raw, dtype="<f4").reshape(721, 1440)
+    points = connection.execute(
+        "SELECT lat, lon FROM points WHERE hour=?", (hour,)
+    ).fetchall()
+    connection.executemany(
+        "INSERT INTO scalars VALUES (?, ?, ?, ?, ?)",
+        [
+            (hour, variable, lat, lon, numeric(float(array[lat, lon])))
+            for lat, lon in points
+        ],
+    )
+    connection.execute(
+        "INSERT INTO jobs VALUES (?, ?, ?, ?, ?)",
+        (
+            hour,
+            variable,
+            hashlib.sha256(payload).hexdigest(),
+            len(payload),
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    return len(payload)
+
+
+def run_cloud_step_command(parser: argparse.ArgumentParser, args: Any) -> None:
+    """Route an explicit single-download invocation without other stages.
+
+    Input: Parsed CLI arguments.
+    Output: One completed field extraction or an actionable argument error.
+    """
+    if (
+        args.source
+        or args.split_input
+        or args.era5_plan_only
+        or args.download_era5_only
+        or args.replace
+        or args.summary_only
+    ):
+        parser.error("--cloud-step is a separate resumable download mode")
+    cloud_step(args.weather_input or args.output, args.era5_cache)
+
+
+def cloud_step(source: Path, cache: Path) -> dict[str, int]:
+    """Perform exactly one weather-field download, then return to the caller.
+
+    Input: Verified summary and persistent compact cache outside raw storage.
+    Output: Download counts; rerunning resumes at the next incomplete object.
+    """
+    report = verified_summary(source)
+    if cache.resolve().is_relative_to((PROCESSED.parent / "raw").resolve()):
+        raise ValueError("Cloud cache must be outside original raw storage")
+    cache.mkdir(parents=True, exist_ok=True)
+    with closing(
+        sqlite3.connect(cache / "cloud-scalars.sqlite")
+    ) as connection:
+        cloud_initialize(connection, source, report["output_sha256"])
+        # Serialize other step processes to avoid duplicate downloads.
+        connection.execute("BEGIN IMMEDIATE")
+        layout = connection.execute(
+            "SELECT value FROM metadata WHERE key='layout'"
+        ).fetchone()
+        if layout is None:
+            status("Verifying cloud metadata and coordinate layout")
+            connection.execute(
+                "INSERT INTO metadata VALUES ('layout', ?)",
+                (encoded(cloud_validate_layout()),),
+            )
+        pending = connection.execute(
+            "SELECT DISTINCT p.hour, v.variable FROM points p CROSS JOIN "
+            "(SELECT ? AS variable UNION ALL SELECT ?) v LEFT JOIN jobs j "
+            "ON j.hour=p.hour AND j.variable=v.variable "
+            "WHERE j.hour IS NULL ORDER BY p.hour, v.variable DESC LIMIT 1",
+            ERA5_VARIABLES,
+        ).fetchone()
+        transferred = 0
+        if pending is not None:
+            status("Downloading ONE cloud field", variable=pending[1])
+            transferred = cloud_extract_field(connection, *pending)
+        if sha256(source) != report["output_sha256"]:
+            raise ValueError("Source changed during cloud extraction")
+        connection.commit()
+        completed = connection.execute("SELECT COUNT(*) FROM jobs").fetchone()[
+            0
+        ]
+        total = (
+            2
+            * connection.execute(
+                "SELECT COUNT(DISTINCT hour) FROM points"
+            ).fetchone()[0]
+        )
+    counts = {
+        "completed_fields": completed,
+        "total_fields": total,
+        "downloaded_bytes": transferred,
+    }
+    status(
+        "PAUSED: one-download step finished; rerun only to continue", **counts
+    )
+    return counts
 
 
 def era5_job_key(row: dict[str, Any]) -> tuple[str, int, int] | None:
@@ -1736,7 +2008,15 @@ def main() -> None:
         action="store_true",
         help="Automatically download required ERA5 files only",
     )
+    parser.add_argument(
+        "--cloud-step",
+        action="store_true",
+        help="Extract one cloud weather field, save scalars, and pause",
+    )
     args = parser.parse_args()
+    if args.cloud_step:
+        run_cloud_step_command(parser, args)
+        return
     if args.era5_plan_only or args.download_era5_only:
         run_era5_download_command(parser, args)
         return

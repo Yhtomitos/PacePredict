@@ -160,6 +160,28 @@ for weather only, or `--split-input PATH` for splitting only. Run
 
 ### Direct cloud ERA5 benchmark
 
+For download-by-download processing with minimal retained storage, run:
+
+```powershell
+python -u scripts/endomondo_process_dataset.py --cloud-step
+```
+
+Install the cloud benchmark dependencies below first (Python 3.11+).
+Each invocation downloads **exactly one weather field**, extracts all required
+workout grid points for that hour, commits scalar Kelvin values and object
+checksums to `processed/era5-cache/cloud-scalars.sqlite`, and exits with a
+`PAUSED` message. No global weather chunks are saved to disk. Temperature and
+dew point are separate downloads; both are needed to derive relative humidity.
+There are 56,510 field objects for the current pool's 28,255 hours. Rerun the
+same command only when ready for the next download. A failed extraction does
+not advance progress, and a cache bound to another source is rejected.
+Small coordinate/metadata objects are checked on the first successful step.
+The summary remains unchanged during retrieval; this mode accumulates the
+compact scalar cache for subsequent enrichment rather than publishing a
+partially filled training dataset. Interactive pauses add to the estimated
+uninterrupted retrieval time. Stop any older CDS downloader separately before
+using this mode if you do not want it to keep downloading regional files.
+
 Before changing weather providers, a bounded experiment can read Google's
 [ARCO-ERA5 public store](https://github.com/google-research/arco-era5) directly,
 avoiding CDS extraction queues. This experiment never modifies the datasets

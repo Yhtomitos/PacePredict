@@ -145,6 +145,11 @@ with Python 3.11+ and follow the [benchmark guide](../README.md#direct-cloud-era
 without workout identifiers or coordinates. The benchmark selection and
 rate-limit handling have separate mocked tests in [test_cloud_benchmark.py](test_cloud_benchmark.py).
 
+[test_cloud_steps.py](test_cloud_steps.py) checks single-field pauses, resuming
+without repeated downloads, scalar-only storage, source binding, coordinate
+mapping, and transactional rollback after extraction failure. Its network and
+array decoders are mocked, so these tests need no optional cloud packages.
+
 ```console
 python scripts/endomondo_process_dataset.py --split-input training-data/model-training/processed/final/weather-workouts.json.gz --test-size 23580 --split-seed 42
 ```
