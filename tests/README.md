@@ -137,6 +137,14 @@ Retain the manifest's Open-Meteo attribution (CC BY 4.0) when sharing results.
 
 ## Stratified train/test split
 
+The optional [cloud benchmark](benchmark_cloud_era5.py) runs only when invoked
+explicitly; unittest discovery and CI never download its sample fields.
+Install [benchmark dependencies](tooling/requirements-cloud-benchmark.txt)
+with Python 3.11+ and follow the [benchmark guide](../README.md#direct-cloud-era5-benchmark).
+[Recorded results](benchmarks/cloud-era5.json) contain aggregate statistics
+without workout identifiers or coordinates. The benchmark selection and
+rate-limit handling have separate mocked tests in [test_cloud_benchmark.py](test_cloud_benchmark.py).
+
 ```console
 python scripts/endomondo_process_dataset.py --split-input training-data/model-training/processed/final/weather-workouts.json.gz --test-size 23580 --split-seed 42
 ```

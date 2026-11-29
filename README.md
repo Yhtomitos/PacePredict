@@ -158,6 +158,38 @@ for weather only, or `--split-input PATH` for splitting only. Run
 
 ## Validation and tests
 
+### Direct cloud ERA5 benchmark
+
+Before changing weather providers, a bounded experiment can read Google's
+[ARCO-ERA5 public store](https://github.com/google-research/arco-era5) directly,
+avoiding CDS extraction queues. This experiment never modifies the datasets
+or changes the default pipeline. It requires Python 3.11+:
+
+```powershell
+python -m pip install -r tests/tooling/requirements-cloud-benchmark.txt
+python -u tests/benchmark_cloud_era5.py --samples 32
+```
+
+The script verifies real coordinate orientation, dimensions, Kelvin units,
+and the time epoch, then selects workouts across year/geographic-tile groups.
+It uses four download workers, retries rate limits with exponential backoff,
+and reports elapsed time, transferred field bytes, and missing values.
+Chunks and the local report are cached under `processed/era5-cache/cloud-benchmark/`.
+Reruns with cached chunks measure warm-cache performance and must not be used
+to estimate fresh-download time. Byte counts exclude HTTP/metadata overhead.
+
+The [recorded cold benchmark](tests/benchmarks/cloud-era5.json) on 2026-11-29
+matched all 32 samples in 7.25 seconds, transferring 150,465,495 bytes
+(143.5 MiB). The full pool requires 28,255 unique hours. Linear extrapolation
+suggests about 1.8 hours and 124 GiB transferred, with substantial uncertainty
+from the small sample, bandwidth, and server load. Each field chunk contains
+the entire globe for one hour, so transfer is much larger than the final
+workout table. A comparison with one existing CDS point differed by less than
+0.001 Celsius and 0.003 humidity percentage points; this is a spot check,
+not validation of every workout. Direct cloud ERA5 is therefore the preferred
+next implementation candidate; the full cloud enrichment is not yet wired
+into the production pipeline.
+
 Run fixture tests without downloading or modifying real datasets:
 
 ```console
