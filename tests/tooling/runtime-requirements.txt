@@ -1,2 +1,2 @@
-# Base processing and the Open-Meteo fallback use the standard library.
-# Install requirements-era5.txt separately for direct ERA5 downloads.
+# Base processing uses the standard library.
+# Cloud extraction optionally uses requirements-cloud-benchmark.txt.

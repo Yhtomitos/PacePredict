@@ -62,33 +62,25 @@ The former separate filter, combine, join, and flatten scripts were removed.
 
 ## Fill temperature and humidity
 
-Run from the repository root:
+Run from the repository root with Python 3.11+:
 
 ```console
-python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
+python -m pip install -r tests/tooling/requirements-cloud-benchmark.txt
+python -u scripts/endomondo_process_dataset.py --cloud-step
 ```
 
-This writes a separate schema-version-3 archive and manifest, filling missing
-weather using direct Copernicus ERA5 downloads at the nearest UTC start hour. Source
-rows, non-weather fields, and existing weather values are preserved. Workouts
-without valid coordinates/time or available weather retain nulls; the manifest
-reports missing counts and partial status. These are start-condition estimates,
-not workout-period averages. The default command now continues from summary processing into weather
-enrichment and stratified splitting. Use `--summary-only` for raw processing
-alone; see the [local processing guide](../../../README.md#complete-processing-locally).
+Only direct Google ARCO-ERA5 extraction is supported. Each explicit invocation
+downloads one field, saves only workout scalars and source provenance in the
+ignored `processed/era5-cache/cloud-scalars.sqlite`, and pauses. Downloaded
+global arrays are released from memory. The source summary stays unchanged.
+Temperature and dew point require separate steps; both are needed to derive
+humidity. This mode accumulates the compact cache rather than publishing a
+partially filled dataset. The default command prepares/reuses the summary and
+pauses without network access. See the
+[local processing guide](../../../README.md#complete-processing-locally).
 
-The ignored `processed/era5-cache/` directory stores downloaded NetCDF files,
-request manifests, checksums, and a resumable download plan. Install optional
-dependencies and configure Copernicus credentials and dataset licence acceptance
-as described in the [local processing guide](../../../README.md#complete-processing-locally).
-Humidity is derived from temperature and dew point; nearest-grid matching does
-not apply elevation downscaling.
-
-With `--weather-provider open-meteo`, the persistent local `processed/weather-cache.sqlite` stores successful
-responses and provenance. A default 1,000-attempt run budget prevents an
-unbounded download; an interrupted/budget-limited run can resume by rerunning
-the same command with the same cache. See [weather instructions](../../../tests/README.md#weather-enrichment)
-for limits, retry behavior, attribution, and cache handling.
+Deprecated provider clients were removed. Existing legacy download files and
+caches are retained locally but are not used by the processor.
 
 The upstream [FitRec dataset page](https://cseweb.ucsd.edu/~jmcauley/datasets/fitrec.html)
 describes academic-use and redistribution restrictions.

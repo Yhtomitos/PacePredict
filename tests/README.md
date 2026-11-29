@@ -82,58 +82,12 @@ Full arrays stay in the input archive when using a distinct output path.
 
 ## Weather enrichment
 
-Enrich the current summary without rerunning the raw-data pipeline:
-
-```console
-python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
-```
-
-Direct ERA5 is the default provider. Install optional dependencies with
-`python -m pip install -r tests/tooling/requirements-era5.txt`; see the
-[local processing guide](../README.md#complete-processing-locally) for account setup.
-`test_era5_downloads.py` checks occupied-region request planning, cached-file
-checksums, missing credentials, exponential backoff, and humidity conversion.
-Its NetCDF integration fixture runs when the optional decoder is installed;
-otherwise that test is skipped. All network retrieval is mocked.
-Run `python -m pip_audit -r tests/tooling/requirements-era5.txt --strict`
-to audit the optional dependencies.
-
-The remaining instructions describe the explicit `--weather-provider open-meteo`
-fallback. Add that option to the weather-only example above.
-`test_weather_enrichment.py` mocks all HTTP traffic. It checks UTC/offset and
-midnight matching, invalid metadata, existing-value preservation, cache reuse,
-resumption after a request-budget interruption, API units and array validation,
-429 exponential backoff, partial weather, counts, checksums, and source safety.
-Normal CI never downloads weather.
-
-The fixed [Open-Meteo historical API](https://open-meteo.com/en/docs/historical-weather-api)
-request uses ERA5, hourly `temperature_2m` (Celsius) and
-`relative_humidity_2m` (percent), UTC, and Unix timestamps. Coordinates are
-rounded to four decimals; the nearest start hour is selected, with half-hour
-ties rounded upward, including across midnight. These are modelled start
-conditions, not measured weather or workout-duration averages. Missing metadata,
-missing hours, null values, and out-of-range humidity remain null. Existing
-non-null fields are preserved. The manifest reports complete/partial status,
-missing-field counts, model, matching method, provider, and source checksum.
-
-Successful daily responses, request parameters, grid metadata, and retrieval
-times persist in the ignored `processed/weather-cache.sqlite` file. Override
-with `--weather-cache PATH`; the cache contains location metadata and stays
-local. Entries have no expiry. Successful responses survive interrupted jobs.
-Malformed responses and permanent API errors stop the job without publishing.
-
-Each uncached HTTP attempt is spaced at least one second apart. A run defaults
-to at most 1,000 attempts (`--max-weather-requests N`, or 0 for cache-only).
-Reaching that budget stops publication; rerun the same command to reuse cached
-progress. Retries count toward the budget. Transient network errors, HTTP 429,
-and HTTP 5xx receive up to five attempts with exponential backoff and
-`Retry-After` support. Other HTTP errors fail immediately.
-
-The free API is for non-commercial use and currently limits requests to fewer
-than 10,000/day, 5,000/hour, and 600/minute; track cumulative usage across runs
-and other applications sharing your IP. The cache also tracks attempts and caps them at 9,000 per rolling 24 hours.
-This does not account for other applications or separate cache files. See [Open-Meteo terms](https://open-meteo.com/en/terms).
-Retain the manifest's Open-Meteo attribution (CC BY 4.0) when sharing results.
+Only direct cloud extraction is supported. See the
+[local processing guide](../README.md#complete-processing-locally) for optional
+dependencies and the explicit `--cloud-step` command. It performs one field
+extraction, commits scalar progress, and pauses. The default command makes no
+weather requests. Retired provider tests and CDS/NetCDF dependencies were removed.
+Fixture tests mock external traffic; CI never downloads real weather.
 
 ## Stratified train/test split
 
@@ -251,9 +205,8 @@ References: [Ruff](https://docs.astral.sh/ruff/),
 
 ## Default complete pipeline and console status
 
-Running the processor without a stage flag now executes raw summary, weather,
-and stratified split stages in order. See the [local processing guide](../README.md#complete-processing-locally).
-`test_complete_pipeline.py` covers completion, verified stage reuse, console
-status, request-budget interruption, and cache-backed resumption.
-All HTTP calls in these tests are mocked. `--summary-only` preserves the
-previous raw-to-summary behavior.
+Running the processor without a stage flag builds or verifies the summary,
+then pauses without network calls. See the [local processing guide](../README.md#complete-processing-locally).
+[test_complete_pipeline.py](test_complete_pipeline.py) checks summary reuse,
+the paused status, absence of HTTP requests, and rejection of deprecated flags.
+Cloud extraction and stratified splitting require explicit stage flags.

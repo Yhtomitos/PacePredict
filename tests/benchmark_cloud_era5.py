@@ -24,7 +24,7 @@ from scripts.endomondo_process_dataset import (  # noqa: E402
     sha256,
     status,
     summary_rows,
-    weather_request,
+    weather_target,
 )
 
 BASE = (
@@ -107,7 +107,7 @@ def sample_workouts(source: Path, size: int):
     hours = set()
     eligible = 0
     for row in summary_rows(source):
-        request = weather_request(row)
+        request = weather_target(row)
         if request is None:
             continue
         params, hour = request

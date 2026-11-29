@@ -7,13 +7,17 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from scripts.endomondo_process_dataset import (
+    cloud_fetch,
     cloud_point,
     cloud_step,
+    era5_humidity,
     joined_record,
     sha256,
     summarize_workout,
@@ -133,6 +137,26 @@ class CloudStepTests(unittest.TestCase):
         if point is not None:
             self.assertEqual(point[1:], (720, 720))
         self.assertIsNone(cloud_point({}))
+
+    def test_humidity_formula_is_retained_for_cloud_values(self):
+        humidity = era5_humidity(293.15, 283.15)
+        if humidity is None:
+            self.fail("Expected valid humidity")
+        self.assertAlmostEqual(humidity, 52.5413, places=3)
+        self.assertEqual(era5_humidity(273.15, 274.15), 100)
+        self.assertIsNone(era5_humidity(None, 273.15))
+
+    def test_production_fetch_honors_backoff_and_retry_after(self):
+        headers = Message()
+        headers["Retry-After"] = "3"
+        error = HTTPError("", 429, "limited", headers, None)
+        with patch(MODULE + ".urlopen", side_effect=error):
+            with patch(MODULE + ".time.sleep") as sleep:
+                with self.assertRaises(HTTPError):
+                    cloud_fetch("time/.zattrs")
+        self.assertEqual(
+            [c.args[0] for c in sleep.call_args_list], [3, 3, 4, 8]
+        )
 
 
 if __name__ == "__main__":
