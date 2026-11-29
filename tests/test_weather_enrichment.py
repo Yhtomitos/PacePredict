@@ -261,6 +261,8 @@ class WeatherTests(unittest.TestCase):
             "sys.argv",
             [
                 "processor",
+                "--weather-provider",
+                "open-meteo",
                 "--weather-input",
                 "source.gz",
                 "--output",

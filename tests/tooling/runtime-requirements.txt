@@ -1,2 +1,2 @@
-# Runtime code currently uses only the Python standard library.
-# Add pinned third-party runtime dependencies here when introduced.
+# Base processing and the Open-Meteo fallback use the standard library.
+# Install requirements-era5.txt separately for direct ERA5 downloads.

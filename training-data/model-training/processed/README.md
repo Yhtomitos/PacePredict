@@ -69,7 +69,7 @@ python scripts/endomondo_process_dataset.py --weather-input training-data/model-
 ```
 
 This writes a separate schema-version-3 archive and manifest, filling missing
-weather using Open-Meteo ERA5 conditions at the nearest UTC start hour. Source
+weather using direct Copernicus ERA5 downloads at the nearest UTC start hour. Source
 rows, non-weather fields, and existing weather values are preserved. Workouts
 without valid coordinates/time or available weather retain nulls; the manifest
 reports missing counts and partial status. These are start-condition estimates,
@@ -77,7 +77,14 @@ not workout-period averages. The default command now continues from summary proc
 enrichment and stratified splitting. Use `--summary-only` for raw processing
 alone; see the [local processing guide](../../../README.md#complete-processing-locally).
 
-The persistent local `processed/weather-cache.sqlite` stores successful
+The ignored `processed/era5-cache/` directory stores downloaded NetCDF files,
+request manifests, checksums, and a resumable download plan. Install optional
+dependencies and configure Copernicus credentials and dataset licence acceptance
+as described in the [local processing guide](../../../README.md#complete-processing-locally).
+Humidity is derived from temperature and dew point; nearest-grid matching does
+not apply elevation downscaling.
+
+With `--weather-provider open-meteo`, the persistent local `processed/weather-cache.sqlite` stores successful
 responses and provenance. A default 1,000-attempt run budget prevents an
 unbounded download; an interrupted/budget-limited run can resume by rerunning
 the same command with the same cache. See [weather instructions](../../../tests/README.md#weather-enrichment)

@@ -88,6 +88,18 @@ Enrich the current summary without rerunning the raw-data pipeline:
 python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
 ```
 
+Direct ERA5 is the default provider. Install optional dependencies with
+`python -m pip install -r tests/tooling/requirements-era5.txt`; see the
+[local processing guide](../README.md#complete-processing-locally) for account setup.
+`test_era5_downloads.py` checks occupied-region request planning, cached-file
+checksums, missing credentials, exponential backoff, and humidity conversion.
+Its NetCDF integration fixture runs when the optional decoder is installed;
+otherwise that test is skipped. All network retrieval is mocked.
+Run `python -m pip_audit -r tests/tooling/requirements-era5.txt --strict`
+to audit the optional dependencies.
+
+The remaining instructions describe the explicit `--weather-provider open-meteo`
+fallback. Add that option to the weather-only example above.
 `test_weather_enrichment.py` mocks all HTTP traffic. It checks UTC/offset and
 midnight matching, invalid metadata, existing-value preservation, cache reuse,
 resumption after a request-budget interruption, API units and array validation,

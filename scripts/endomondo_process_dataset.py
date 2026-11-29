@@ -9,6 +9,7 @@ import argparse
 import ast
 import gzip
 import hashlib
+import importlib
 import json
 import math
 import re
@@ -21,6 +22,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
+from email.message import Message
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
@@ -237,6 +239,452 @@ FIELDS = (
 KM_PER_MILE = 1.609344
 WEATHER_URL = "https://archive-api.open-meteo.com/v1/archive"
 WEATHER_VARIABLES = ("temperature_2m", "relative_humidity_2m")
+ERA5_DATASET = "reanalysis-era5-single-levels"
+ERA5_VARIABLES = ("2m_temperature", "2m_dewpoint_temperature")
+
+
+def era5_job_key(row: dict[str, Any]) -> tuple[str, int, int] | None:
+    """Locate a workout in a 10-degree regional/monthly download group.
+
+    Input: Summary row with start location and time.
+    Output: UTC month and grid tiles, or None for missing metadata.
+    """
+    request = weather_request(row)
+    if request is None:
+        return None
+    params, _ = request
+    return (
+        params["start_date"][:7],
+        min(17, math.floor((params["latitude"] + 90) / 10)),
+        min(35, math.floor((params["longitude"] + 180) / 10)),
+    )
+
+
+def plan_era5_downloads(source: Path, cache: Path) -> dict[str, Any]:
+    """Plan only occupied regional/monthly ERA5 requests and persist the plan.
+
+    Input: Verified summary and local cache directory outside raw storage.
+    Output: JSON plan with dates and estimated value bytes.
+    """
+    report = verified_summary(source)
+    if cache.resolve().is_relative_to((PROCESSED.parent / "raw").resolve()):
+        raise ValueError("ERA5 cache must be outside original raw storage")
+    grouped: dict[tuple[str, int, int], set[str]] = {}
+    skipped = 0
+    for row in summary_rows(source):
+        key = era5_job_key(row)
+        if key is None:
+            skipped += 1
+            continue
+        request = weather_request(row)
+        if request is not None:
+            grouped.setdefault(key, set()).add(request[0]["start_date"][8:])
+    jobs = []
+    for (month, lat_tile, lon_tile), days in sorted(grouped.items()):
+        south, west = -90 + lat_tile * 10, -180 + lon_tile * 10
+        request = {
+            "product_type": ["reanalysis"],
+            "variable": ERA5_VARIABLES,
+            "year": [month[:4]],
+            "month": [month[5:]],
+            "day": sorted(days),
+            "time": [f"{hour:02d}:00" for hour in range(24)],
+            "area": [south + 10, west, south, west + 10],
+            "data_format": "netcdf",
+            "download_format": "unarchived",
+        }
+        digest = hashlib.sha256(encoded(request)).hexdigest()[:20]
+        jobs.append(
+            {
+                "key": [month, lat_tile, lon_tile],
+                "request": request,
+                "filename": f"era5-{month}-{digest}.nc",
+            }
+        )
+    plan = {
+        "dataset": ERA5_DATASET,
+        "source_sha256": report["output_sha256"],
+        "workouts": report["matched_workouts"],
+        "missing_metadata": skipped,
+        "estimated_value_bytes": sum(
+            len(job["request"]["day"]) * 24 * 41 * 41 * 2 * 4 for job in jobs
+        ),
+        "jobs": jobs,
+    }
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache, prefix=".combine-") as tmp:
+        staging = Path(tmp) / "plan.json"
+        staging.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        publish_file(staging, cache / "download-plan.json")
+    status(
+        "ERA5 download plan ready",
+        files=len(jobs),
+        estimated_value_gib=round(plan["estimated_value_bytes"] / 1024**3, 2),
+        missing_metadata=skipped,
+    )
+    return plan
+
+
+def era5_client() -> Any:
+    """Create the optional CDS client without logging or requesting secrets.
+
+    Input: Locally configured CDSAPI_KEY or a CDSAPI_RC/.cdsapirc file.
+    Output: Authenticated client; actionable setup error if unavailable.
+    """
+    import os
+
+    config = Path(os.environ.get("CDSAPI_RC", str(Path.home() / ".cdsapirc")))
+    if not os.environ.get("CDSAPI_KEY") and not config.is_file():
+        raise RuntimeError(
+            "Copernicus credentials are not configured. Follow "
+            "https://cds.climate.copernicus.eu/how-to-api and manually accept "
+            "the reanalysis-era5-single-levels dataset licence. "
+            "Configure the token locally; never add it to this repository."
+        )
+    try:
+        module = importlib.import_module("cdsapi")
+    except ImportError as error:
+        raise RuntimeError(
+            "Install tests/tooling/requirements-era5.txt first"
+        ) from error
+    return module.Client(
+        quiet=False, debug=False, retry_max=1, timeout=60, sleep_max=60
+    )
+
+
+def era5_module() -> Any:
+    """Load the optional NetCDF decoder only when ERA5 is selected.
+
+    Input: Locally installed optional weather dependencies.
+    Output: netCDF4 module, or an actionable installation error.
+    """
+    try:
+        return importlib.import_module("netCDF4")
+    except ImportError as error:
+        raise RuntimeError(
+            "Install tests/tooling/requirements-era5.txt first"
+        ) from error
+
+
+def validate_era5_file(path: Path) -> None:
+    """Validate downloaded ERA5 variable names, coordinates, and Kelvin units.
+
+    Input: Downloaded NetCDF file.
+    Output: None; malformed or unexpected products raise ValueError.
+    """
+    with era5_module().Dataset(path) as dataset:
+        for name in ("latitude", "longitude", "t2m", "d2m"):
+            if name not in dataset.variables:
+                raise ValueError(f"ERA5 variable missing: {name}")
+        for name in ("latitude", "longitude"):
+            if len(dataset.variables[name]) == 0:
+                raise ValueError("Empty ERA5 spatial coordinate")
+        if not any(
+            name in dataset.variables for name in ("valid_time", "time")
+        ):
+            raise ValueError("ERA5 time coordinate missing")
+        for name in ("t2m", "d2m"):
+            if getattr(dataset.variables[name], "units", "").lower() not in (
+                "k",
+                "kelvin",
+            ):
+                raise ValueError("Expected ERA5 temperature in Kelvin")
+
+
+def cached_era5_file(job: dict[str, Any], cache: Path) -> bool:
+    """Check request identity and compressed/file checksum before cache reuse.
+
+    Input: Planned request and cache directory.
+    Output: True only for an intact matching file with a completion manifest.
+    """
+    target = cache / job["filename"]
+    manifest = target.with_suffix(".build.json")
+    if not target.exists() or not manifest.exists():
+        return False
+    report = json.loads(manifest.read_text(encoding="utf-8"))
+    expected = json.loads(json.dumps(job["request"]))
+    if (
+        report.get("request") != expected
+        or report.get("dataset") != ERA5_DATASET
+    ):
+        raise ValueError("Cached ERA5 request does not match download plan")
+    if sha256(target) != report.get("sha256"):
+        raise ValueError(
+            "Cached ERA5 checksum mismatch; remove corrupt file to retry"
+        )
+    return True
+
+
+def retrieve_era5_job(client: Any, job: dict[str, Any], cache: Path) -> None:
+    """Download and validate one job, with exponential HTTP rate-limit retries.
+
+    Input: CDS client, planned request, and local cache.
+    Output: NetCDF and manifest; failures leave no partial file.
+    """
+    target = cache / job["filename"]
+    with tempfile.TemporaryDirectory(dir=cache, prefix=".combine-") as tmp:
+        staging = Path(tmp)
+        for attempt in range(5):
+            try:
+                client.retrieve(
+                    ERA5_DATASET, job["request"], str(staging / "data.nc")
+                )
+                break
+            except Exception as error:
+                response = getattr(error, "response", None)
+                code = getattr(response, "status_code", None)
+                if code != 429 and (code is None or not 500 <= code < 600):
+                    raise
+                if attempt == 4:
+                    raise
+                headers = Message()
+                headers["Retry-After"] = str(
+                    getattr(response, "headers", {}).get("Retry-After", "")
+                )
+                delay = retry_delay(
+                    HTTPError("", code, str(error), headers, None), attempt
+                )
+                status(
+                    "ERA5 HTTP retry", retry=attempt + 1, wait_seconds=delay
+                )
+                (staging / "data.nc").unlink(missing_ok=True)
+                time.sleep(delay)
+        validate_era5_file(staging / "data.nc")
+        report = {
+            "dataset": ERA5_DATASET,
+            "request": job["request"],
+            "sha256": sha256(staging / "data.nc"),
+            "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        (staging / "report.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8"
+        )
+        publish_file(staging / "data.nc", target)
+        publish_file(
+            staging / "report.json", target.with_suffix(".build.json")
+        )
+
+
+def download_era5(plan: dict[str, Any], cache: Path) -> None:
+    """Retrieve required regional files, resuming cached jobs.
+
+    Input: Generated request plan and persistent cache directory.
+    Output: Required ERA5 NetCDF files and per-file provenance manifests.
+    """
+    client = None
+    jobs = plan["jobs"]
+    for index, job in enumerate(jobs, 1):
+        if cached_era5_file(job, cache):
+            status("ERA5 cached file verified", file=index, total=len(jobs))
+            continue
+        if client is None:
+            client = era5_client()
+            era5_module()
+        status("ERA5 download queued/downloading", file=index, total=len(jobs))
+        retrieve_era5_job(client, job, cache)
+        status("ERA5 download complete", file=index, total=len(jobs))
+
+
+def era5_humidity(
+    temperature: float | None, dewpoint: float | None
+) -> float | None:
+    """Compute relative humidity using the ERA Explorer Magnus approximation.
+
+    Input: Temperature and dew point in Kelvin.
+    Output: Humidity percent capped at saturation, or None.
+    """
+    if (
+        temperature is None
+        or dewpoint is None
+        or temperature <= 0
+        or dewpoint <= 0
+    ):
+        return None
+    temp, dew = temperature - 273.15, dewpoint - 273.15
+    try:
+        result = 100 * math.exp(
+            17.625 * dew / (243.04 + dew) - 17.625 * temp / (243.04 + temp)
+        )
+    except (OverflowError, ZeroDivisionError):
+        return None
+    value = numeric(result, 0)
+    return min(100.0, value) if value is not None else None
+
+
+def era5_point(
+    dataset: Any, row: dict[str, Any]
+) -> tuple[float | None, float | None]:
+    """Extract nearest-grid values at the exact rounded UTC workout hour.
+
+    Input: Open NetCDF dataset and summary row.
+    Output: Celsius and relative humidity; missing values remain None.
+    """
+    module = era5_module()
+    request = weather_request(row)
+    if request is None:
+        return None, None
+    params, hour = request
+    latitudes = dataset.variables["latitude"][:]
+    longitudes = dataset.variables["longitude"][:]
+    lat_index = int(abs(latitudes - params["latitude"]).argmin())
+    lon_distances = abs((longitudes - params["longitude"] + 180) % 360 - 180)
+    lon_index = int(lon_distances.argmin())
+    if (
+        abs(float(latitudes[lat_index]) - params["latitude"]) > 0.126
+        or float(lon_distances[lon_index]) > 0.126
+    ):
+        raise ValueError("Workout falls outside cached ERA5 grid")
+    time_name = "valid_time" if "valid_time" in dataset.variables else "time"
+    timestamp = datetime.fromtimestamp(hour, timezone.utc).replace(tzinfo=None)
+    time_index = int(
+        module.date2index(
+            timestamp, dataset.variables[time_name], select="exact"
+        )
+    )
+    indices = {
+        "latitude": lat_index,
+        "longitude": lon_index,
+        time_name: time_index,
+    }
+    temperature = era5_scalar(dataset, "t2m", indices)
+    dewpoint = era5_scalar(dataset, "d2m", indices)
+    return (
+        temperature - 273.15 if temperature is not None else None,
+        era5_humidity(temperature, dewpoint),
+    )
+
+
+def era5_scalar(
+    dataset: Any, name: str, indices: dict[str, int]
+) -> float | None:
+    """Read one scalar, selecting final ERA5 expver=1 when provided.
+
+    Input: Dataset, variable name, and spatial/time indices.
+    Output: Finite scalar or None for a masked/missing value.
+    """
+    variable = dataset.variables[name]
+    selection = []
+    for dimension in variable.dimensions:
+        if dimension in indices:
+            selection.append(indices[dimension])
+        elif dimension == "expver":
+            versions = list(dataset.variables[dimension][:])
+            selection.append(versions.index(1) if 1 in versions else 0)
+        elif len(dataset.dimensions[dimension]) == 1:
+            selection.append(0)
+        else:
+            raise ValueError(f"Unexpected ERA5 dimension: {dimension}")
+    value = variable[tuple(selection)]
+    if bool(getattr(value, "mask", False)):
+        return None
+    return numeric(float(value))
+
+
+def enrich_era5(source: Path, output: Path, cache: Path) -> dict[str, Any]:
+    """Download required ERA5 blocks and enrich every workout locally.
+
+    Input: Verified summary, new weather output, and persistent ERA5 cache.
+    Output: Enriched archive and manifest with direct ERA5 provenance.
+    """
+    report = verified_summary(source)
+    report_path = output.with_suffix(".build.json")
+    if (
+        output.exists()
+        or report_path.exists()
+        or output.resolve().is_relative_to(
+            (PROCESSED.parent / "raw").resolve()
+        )
+    ):
+        raise ValueError("ERA5 output must be new and outside raw storage")
+    plan = plan_era5_downloads(source, cache)
+    download_era5(plan, cache)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        dir=output.parent, prefix=".combine-"
+    ) as tmp:
+        staging = Path(tmp)
+        counts = write_era5_rows(source, staging / "data.gz", cache, plan)
+        if sha256(source) != plan["source_sha256"]:
+            raise ValueError("Source summary changed during ERA5 processing")
+        report.update(
+            {
+                "status": "weather_enriched"
+                if counts["missing_weather"] == 0
+                else "weather_partial",
+                "weather_source_sha256": report["output_sha256"],
+                "output_sha256": sha256(staging / "data.gz"),
+                "weather_definition": {
+                    "provider": "Copernicus ERA5",
+                    "dataset": ERA5_DATASET,
+                    "matching": "Nearest 0.25-degree grid, nearest UTC hour",
+                    "scope": "Start conditions; no elevation downscaling",
+                    "humidity": "Magnus 17.625/243.04; capped at 100%",
+                    "plan_sha256": sha256(cache / "download-plan.json"),
+                    "source_files": [
+                        {
+                            "filename": job["filename"],
+                            "sha256": json.loads(
+                                (cache / job["filename"])
+                                .with_suffix(".build.json")
+                                .read_text()
+                            )["sha256"],
+                        }
+                        for job in plan["jobs"]
+                    ],
+                    "counts": counts,
+                    "attribution": "Copernicus C3S ERA5; CC BY",
+                },
+            }
+        )
+        if counts["records"] != report["matched_workouts"]:
+            raise ValueError("ERA5 enriched count differs from source")
+        (staging / "report.json").write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8"
+        )
+        publish_file(staging / "data.gz", output)
+        publish_file(staging / "report.json", report_path)
+    status("ERA5 enrichment published", **counts)
+    return report
+
+
+def write_era5_rows(
+    source: Path, output: Path, cache: Path, plan: dict[str, Any]
+) -> dict[str, int]:
+    """Read each cached tile once and restore the original workout row order.
+
+    Input: Summary, staging path, and complete local download plan/cache.
+    Output: Counts and enriched rows; other fields stay unchanged.
+    """
+    rows = list(summary_rows(source))
+    grouped: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+    for row in rows:
+        key = era5_job_key(row)
+        if key is not None:
+            grouped.setdefault(key, []).append(row)
+    for index, job in enumerate(plan["jobs"], 1):
+        with era5_module().Dataset(cache / job["filename"]) as dataset:
+            for row in grouped[tuple(job["key"])]:
+                temperature, humidity = era5_point(dataset, row)
+                if row["temperature_c"] is None:
+                    row["temperature_c"] = temperature
+                if row["relative_humidity_pct"] is None:
+                    row["relative_humidity_pct"] = humidity
+        status(
+            "ERA5 local matching progress",
+            files=index,
+            total=len(plan["jobs"]),
+        )
+    missing = 0
+    with gzip_output(output) as stream:
+        for row in rows:
+            missing += (
+                row["temperature_c"] is None
+                or row["relative_humidity_pct"] is None
+            )
+            stream.write(encoded(row))
+    return {"records": len(rows), "missing_weather": missing}
+
+
 STRATUM_BOUNDS = {
     "distance_miles": (3.0, 6.0, 13.0, 26.0),
     "elevation_change_m": (50.0, 200.0, 500.0, 1000.0),
@@ -1272,7 +1720,26 @@ def main() -> None:
     parser.add_argument("--test-size", type=int, default=23580)
     parser.add_argument("--split-seed", type=int, default=42)
     parser.add_argument("--allow-missing-weather", action="store_true")
+    parser.add_argument(
+        "--weather-provider", choices=("era5", "open-meteo"), default="era5"
+    )
+    parser.add_argument(
+        "--era5-cache", type=Path, default=PROCESSED / "era5-cache"
+    )
+    parser.add_argument(
+        "--era5-plan-only",
+        action="store_true",
+        help="Write required ERA5 requests without downloading",
+    )
+    parser.add_argument(
+        "--download-era5-only",
+        action="store_true",
+        help="Automatically download required ERA5 files only",
+    )
     args = parser.parse_args()
+    if args.era5_plan_only or args.download_era5_only:
+        run_era5_download_command(parser, args)
+        return
     if args.split_input is not None:
         run_split_command(parser, args)
         return
@@ -1347,17 +1814,27 @@ def run_complete_command(args: Any) -> None:
             raise ValueError(
                 "Existing weather dataset belongs to another summary"
             )
+        expected_provider = (
+            "Copernicus ERA5"
+            if args.weather_provider == "era5"
+            else "Open-Meteo"
+        )
+        if (
+            weather.get("weather_definition", {}).get("provider")
+            != expected_provider
+        ):
+            raise ValueError(
+                "Existing weather uses another provider; "
+                "choose a new --weather-output"
+            )
         status(
             "Reusing verified weather dataset",
             records=weather["matched_workouts"],
         )
     else:
         status("Next stage: retrieve temperature and humidity")
-        weather = enrich_weather(
-            args.output,
-            args.weather_output,
-            args.weather_cache,
-            max_requests=args.max_weather_requests,
+        weather = enrich_selected_weather(
+            args, args.output, args.weather_output
         )
     status(
         "Next stage: stratified training/testing split",
@@ -1442,13 +1919,43 @@ def run_weather_command(parser: argparse.ArgumentParser, args: Any) -> None:
         parser.error(
             "--weather-input cannot be combined with raw/migration flags"
         )
-    enrich_weather(
-        args.weather_input,
-        args.output,
+    enrich_selected_weather(args, args.weather_input, args.output)
+    print("Weather enrichment succeeded")
+
+
+def enrich_selected_weather(
+    args: Any, source: Path, output: Path
+) -> dict[str, Any]:
+    """Dispatch enrichment to the explicitly selected weather source.
+
+    Input: CLI settings and summary/output paths.
+    Output: Provider-specific weather dataset manifest.
+    """
+    if args.weather_provider == "era5":
+        return enrich_era5(source, output, args.era5_cache)
+    return enrich_weather(
+        source,
+        output,
         args.weather_cache,
         max_requests=args.max_weather_requests,
     )
-    print("Weather enrichment succeeded")
+
+
+def run_era5_download_command(
+    parser: argparse.ArgumentParser, args: Any
+) -> None:
+    """Plan or automatically download ERA5 blocks without running other stages.
+
+    Input: CLI settings and an existing summary selected by --weather-input.
+    Output: Local plan, downloaded files, and progress messages.
+    """
+    if args.source or args.split_input or args.replace or args.summary_only:
+        parser.error("ERA5 download mode requires an existing summary")
+    source = args.weather_input or args.output
+    plan = plan_era5_downloads(source, args.era5_cache)
+    if args.download_era5_only:
+        download_era5(plan, args.era5_cache)
+        status("All required ERA5 files downloaded", files=len(plan["jobs"]))
 
 
 def run_split_command(parser: argparse.ArgumentParser, args: Any) -> None:

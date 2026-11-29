@@ -38,6 +38,8 @@ class CompletePipelineTests(unittest.TestCase):
         self.testing = self.root / "testing.gz"
         self.args = [
             "processor",
+            "--weather-provider",
+            "open-meteo",
             "--hr",
             str(self.hr),
             "--meta",
