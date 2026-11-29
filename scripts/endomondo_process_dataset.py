@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -183,6 +184,248 @@ FIELDS = (
 KM_PER_MILE = 1.609344
 WEATHER_URL = "https://archive-api.open-meteo.com/v1/archive"
 WEATHER_VARIABLES = ("temperature_2m", "relative_humidity_2m")
+STRATUM_BOUNDS = {
+    "distance_miles": (3.0, 6.0, 13.0, 26.0),
+    "elevation_change_m": (50.0, 200.0, 500.0, 1000.0),
+    "temperature_c": (0.0, 10.0, 20.0, 30.0),
+    "relative_humidity_pct": (40.0, 60.0, 80.0),
+}
+
+
+def workout_stratum(row: dict[str, Any]) -> tuple[int, ...]:
+    """Assign joint context bins, using -1 for missing or invalid values.
+
+    Input: Summary row; elevation means ascent plus descent in metres.
+    Output: Distance/elevation/temperature/humidity bin indices.
+    """
+    gain = numeric(row.get("elevation_gain_m"), 0)
+    loss = numeric(row.get("elevation_loss_m"), 0)
+    values = {
+        "distance_miles": numeric(row.get("distance_miles"), 0),
+        "elevation_change_m": gain + loss
+        if gain is not None and loss is not None
+        else None,
+        "temperature_c": numeric(row.get("temperature_c")),
+        "relative_humidity_pct": numeric(row.get("relative_humidity_pct"), 0),
+    }
+    if values["distance_miles"] == 0:
+        values["distance_miles"] = None
+    humidity = values["relative_humidity_pct"]
+    if humidity is not None and humidity > 100:
+        values["relative_humidity_pct"] = None
+    bins = []
+    for key, bounds in STRATUM_BOUNDS.items():
+        value = values[key]
+        bins.append(-1 if value is None else bisect_right(bounds, value))
+    return tuple(bins)
+
+
+def sample_rank(seed: int, value: Any) -> bytes:
+    """Produce a stable pseudorandom rank independent of input row order.
+
+    Input: Integer seed and JSON-serializable ID or stratum.
+    Output: SHA-256 rank for seeded sampling and allocation tie breaking.
+    """
+    return hashlib.sha256(encoded([seed, value])).digest()
+
+
+def allocate_strata(
+    groups: dict[tuple[int, ...], list[int]], size: int, seed: int
+) -> dict[tuple[int, ...], int]:
+    """Allocate an exact proportional holdout using largest remainders.
+
+    Input: Nonempty ID groups, desired count, and allocation seed.
+    Output: Per-stratum quotas differing from ideal by less than one record.
+    """
+    total = sum(map(len, groups.values()))
+    if type(size) is not int or not 0 < size < total:
+        raise ValueError(
+            "Test size must leave nonempty training and test sets"
+        )
+    quotas = {key: len(ids) * size // total for key, ids in groups.items()}
+    ranked = sorted(
+        groups,
+        key=lambda key: (
+            -(len(groups[key]) * size % total),
+            sample_rank(seed, key),
+        ),
+    )
+    for key in ranked[: size - sum(quotas.values())]:
+        quotas[key] += 1
+    return quotas
+
+
+def summary_rows(source: Path) -> Iterator[dict[str, Any]]:
+    """Read bounded current-schema JSON rows for splitting.
+
+    Input: Summary gzip archive.
+    Output: Validated row dictionaries; malformed schema or IDs fail.
+    """
+    with gzip.open(source, "rb") as stream:
+        while line := stream.readline(MAX_RECORD_BYTES + 1):
+            if len(line) > MAX_RECORD_BYTES:
+                raise ValueError("Summary record too large")
+            row = json.loads(line)
+            if not isinstance(row, dict) or set(row) != set(FIELDS):
+                raise ValueError("Expected current summary schema")
+            identifier(row["workout_id"])
+            identifier(row["user_id"])
+            yield row
+
+
+def split_dataset(
+    source: Path,
+    training: Path,
+    testing: Path,
+    *,
+    test_size: int = 23580,
+    seed: int = 42,
+    allow_missing_weather: bool = False,
+) -> dict[str, Any]:
+    """Publish disjoint proportional training/test partitions of a summary.
+
+    Input: Verified summary, new paths, count, seed, and missing-data policy.
+    Output: Partition archives and manifests; original stays an unsplit pool.
+    """
+    destinations = (
+        training,
+        training.with_suffix(".build.json"),
+        testing,
+        testing.with_suffix(".build.json"),
+    )
+    paths = (*destinations, source, source.with_suffix(".build.json"))
+    if len({path.resolve() for path in paths}) != len(paths):
+        raise ValueError("All source and partition paths must differ")
+    for path in destinations:
+        if path.exists() or path.resolve().is_relative_to(
+            (PROCESSED.parent / "raw").resolve()
+        ):
+            raise ValueError(
+                "Partition outputs must be new and outside raw storage"
+            )
+    report = json.loads(
+        source.with_suffix(".build.json").read_text(encoding="utf-8")
+    )
+    source_hash = sha256(source)
+    if (
+        report.get("schema_version") != 3
+        or source_hash != report["output_sha256"]
+    ):
+        raise ValueError("Expected verified schema-3 summary")
+    groups: dict[tuple[int, ...], list[int]] = {}
+    seen: set[int] = set()
+    for row in summary_rows(source):
+        workout_id = row["workout_id"]
+        if workout_id in seen:
+            raise ValueError("Duplicate workout ID")
+        seen.add(workout_id)
+        key = workout_stratum(row)
+        if not allow_missing_weather and -1 in key[2:]:
+            raise ValueError(
+                "Weather missing; enrich first or explicitly allow "
+                "missing-weather strata"
+            )
+        groups.setdefault(key, []).append(workout_id)
+    if len(seen) != report["matched_workouts"]:
+        raise ValueError("Source count differs from manifest")
+    quotas = allocate_strata(groups, test_size, seed)
+    selected = {
+        workout_id
+        for key, ids in groups.items()
+        for workout_id in sorted(
+            ids, key=lambda value: sample_rank(seed, value)
+        )[: quotas[key]]
+    }
+    split = {
+        "seed": seed,
+        "test_records": test_size,
+        "training_records": len(seen) - test_size,
+        "source_sha256": source_hash,
+        "method": (
+            "Joint fixed bins; proportional largest-remainder allocation; "
+            "seeded hash sampling"
+        ),
+        "bounds": STRATUM_BOUNDS,
+        "bins": "Lower-inclusive; -1 denotes missing/invalid",
+        "elevation_definition": "elevation_gain_m + elevation_loss_m",
+        "allow_missing_weather": allow_missing_weather,
+        "strata": [
+            {
+                "bins": key,
+                "source": len(groups[key]),
+                "testing": quotas[key],
+                "training": len(groups[key]) - quotas[key],
+            }
+            for key in sorted(groups)
+        ],
+        "evaluation_scope": (
+            "Workout-level random holdout; users may overlap; "
+            "not chronological or user-disjoint"
+        ),
+    }
+    publish_partitions(source, training, testing, selected, report, split)
+    return split
+
+
+def publish_partitions(
+    source: Path,
+    training: Path,
+    testing: Path,
+    selected: set[int],
+    report: dict[str, Any],
+    split: dict[str, Any],
+) -> None:
+    """Stage both complete partitions before publishing any output.
+
+    Input: Source rows, test membership, original manifest, split provenance.
+    Output: New archives/manifests with reconciled counts and hashes.
+    """
+    training.parent.mkdir(parents=True, exist_ok=True)
+    testing.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        dir=training.parent, prefix=".combine-"
+    ) as tmp:
+        staging = Path(tmp)
+        counts: Counter[str] = Counter()
+        with (
+            gzip_output(staging / "training.gz") as train_stream,
+            gzip_output(staging / "testing.gz") as test_stream,
+        ):
+            for row in summary_rows(source):
+                label = (
+                    "testing" if row["workout_id"] in selected else "training"
+                )
+                (test_stream if label == "testing" else train_stream).write(
+                    encoded(row)
+                )
+                counts[label] += 1
+        if (
+            counts["testing"] != split["test_records"]
+            or counts["training"] != split["training_records"]
+        ):
+            raise ValueError("Partition counts differ from allocation")
+        if sha256(source) != split["source_sha256"]:
+            raise ValueError("Source changed during splitting")
+        for label in ("training", "testing"):
+            partition_report = {
+                **report,
+                "matched_workouts": counts[label],
+                "output_sha256": sha256(staging / f"{label}.gz"),
+                "partition": label,
+                "split": split,
+            }
+            (staging / f"{label}.json").write_text(
+                json.dumps(partition_report, indent=2) + "\n", encoding="utf-8"
+            )
+        for label, destination in (
+            ("training", training),
+            ("testing", testing),
+        ):
+            publish_file(staging / f"{label}.gz", destination)
+            publish_file(
+                staging / f"{label}.json",
+                destination.with_suffix(".build.json"),
+            )
 
 
 def weather_request(row: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
@@ -845,7 +1088,24 @@ def main() -> None:
         default=1000,
         help="HTTP attempt budget; 0 uses cached responses only",
     )
+    parser.add_argument("--split-input", type=Path)
+    parser.add_argument(
+        "--training-output",
+        type=Path,
+        default=PROCESSED / "final/training-workouts.json.gz",
+    )
+    parser.add_argument(
+        "--testing-output",
+        type=Path,
+        default=PROCESSED.parent / "testing/testing-workouts.json.gz",
+    )
+    parser.add_argument("--test-size", type=int, default=23580)
+    parser.add_argument("--split-seed", type=int, default=42)
+    parser.add_argument("--allow-missing-weather", action="store_true")
     args = parser.parse_args()
+    if args.split_input is not None:
+        run_split_command(parser, args)
+        return
     if args.weather_input is not None:
         run_weather_command(parser, args)
         return
@@ -883,6 +1143,33 @@ def run_weather_command(parser: argparse.ArgumentParser, args: Any) -> None:
         max_requests=args.max_weather_requests,
     )
     print("Weather enrichment succeeded")
+
+
+def run_split_command(parser: argparse.ArgumentParser, args: Any) -> None:
+    """Validate split-mode flags and publish training/testing partitions.
+
+    Input: CLI parser and split arguments.
+    Output: Exact-size holdout, complementary training archive, and manifests.
+    """
+    if (
+        args.source
+        or args.hr
+        or args.meta
+        or args.replace
+        or args.weather_input
+    ):
+        parser.error(
+            "--split-input cannot be combined with build/weather modes"
+        )
+    split_dataset(
+        args.split_input,
+        args.training_output,
+        args.testing_output,
+        test_size=args.test_size,
+        seed=args.split_seed,
+        allow_missing_weather=args.allow_missing_weather,
+    )
+    print("Stratified splitting succeeded")
 
 
 if __name__ == "__main__":

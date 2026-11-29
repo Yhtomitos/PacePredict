@@ -123,6 +123,46 @@ and other applications sharing your IP. The per-run budget does not track
 daily usage. See [Open-Meteo terms](https://open-meteo.com/en/terms).
 Retain the manifest's Open-Meteo attribution (CC BY 4.0) when sharing results.
 
+## Stratified train/test split
+
+```console
+python scripts/endomondo_process_dataset.py --split-input training-data/model-training/processed/final/weather-workouts.json.gz --test-size 23580 --split-seed 42
+```
+
+Default outputs are `processed/final/training-workouts.json.gz` and
+`testing/testing-workouts.json.gz` beneath `training-data/model-training/`.
+Override with `--training-output` and `--testing-output`. The input remains
+an unsplit source pool: train models only on the training partition. Test IDs
+are excluded from the training output. Existing files are protected.
+
+Joint strata use the following fixed upper boundaries (boundary values enter
+the higher bin; values outside the boundaries enter the outer bins):
+
+| Context | Boundaries |
+| --- | --- |
+| Distance, miles | 3, 6, 13, 26 |
+| Elevation gain plus loss, metres | 50, 200, 500, 1,000 |
+| Temperature, Celsius | 0, 10, 20, 30 |
+| Relative humidity, percent | 40, 60, 80 |
+
+Missing or invalid values enter explicit `-1` buckets. Missing weather causes
+the default split to stop; `--allow-missing-weather` explicitly permits those
+buckets. If all weather is null, this balances only distance/elevation and
+missingness, not actual temperature or humidity.
+
+Largest-remainder allocation gives exactly the requested test count while
+keeping each stratum within one record of its ideal proportional quota.
+Sparse strata can receive no test records. Seeded SHA-256 ranks select IDs
+within each stratum without replacement; membership is independent of source
+row order. Both output manifests contain the source checksum, seed, boundaries,
+per-stratum counts, partition label, row count, and compressed checksum.
+
+This is a workout-level random holdout. Runners may occur in both partitions;
+it does not measure unseen-user generalization or future chronological
+performance. Hold the testing partition out of model fitting and tuning.
+Fixtures in `test_stratified_split.py` check exact quotas, boundary/missing
+handling, identity conservation, no overlap, reproducibility, and file safety.
+
 Keep application-code fixes on their relevant feature branch. This test branch
 is based on the filtering branch so these checks can exercise its current code.
 CI checks formatting; it does not rewrite source files.
