@@ -1,4 +1,5 @@
-"""Train and use a scikit-learn KNN running-pace baseline.
+"""
+Train and use a KNN running-pace baseline.
 
 Input: Verified training-partition gzip JSONL, or a prediction feature object.
 Output: Local fitted pipeline, validation report, or pace in minutes per mile.
