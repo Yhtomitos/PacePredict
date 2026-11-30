@@ -16,11 +16,15 @@ from scripts.endomondo_process_dataset import (
     sha256,
     summarize_workout,
 )
-from scripts.knn_pace_model import (
+from scripts.models.knn_data_validation import (
     FEATURES,
     feature_vector,
-    fit_knn,
     load_training,
+)
+from scripts.models.knn_internal_validation import validate_knn
+from scripts.models.knn_pace_model import (
+    evaluate_knn,
+    fit_knn,
     main,
     make_pipeline,
     predict_pace,
@@ -68,6 +72,17 @@ class KnnPaceTests(unittest.TestCase):
                 }
             )
         )
+
+    def test_internal_validation_uses_only_training_subset(self):
+        report = validate_knn(self.source, candidates=(1, 3))
+        self.assertEqual(report["fitting_records"], 32)
+        self.assertEqual(report["validation_records"], 8)
+        self.assertFalse(report["reserved_testing_evaluated"])
+        self.assertIn(report["selected_neighbors"], (1, 3))
+        self.assertFalse(self.output.exists())
+        self.write_source(partition="testing")
+        with self.assertRaisesRegex(ValueError, "training partition"):
+            validate_knn(self.source, candidates=(1,))
 
     def test_feature_selection_excludes_label_ids_and_coordinates(self):
         before = feature_vector(self.rows[1])
@@ -145,9 +160,11 @@ class KnnPaceTests(unittest.TestCase):
 
     def test_training_persistence_and_no_overwrite(self):
         with redirect_stdout(io.StringIO()):
-            report = fit_knn(self.source, self.output, candidates=(1, 3))
+            report = fit_knn(self.source, self.output, neighbors=3)
         self.assertFalse(report["validation"]["reserved_testing_evaluated"])
         self.assertEqual(report["data"]["used_records"], 40)
+        self.assertEqual(report["validation"]["fitting_records"], 40)
+        self.assertEqual(report["validation"]["validation_records"], 0)
         self.assertEqual(
             sha256(self.output / "model.joblib"), report["model_sha256"]
         )
@@ -155,7 +172,7 @@ class KnnPaceTests(unittest.TestCase):
         self.assertGreater(prediction, 0)
         self.assertLess(prediction, 60)
         with self.assertRaisesRegex(ValueError, "new output"):
-            fit_knn(self.source, self.output, candidates=(1, 3))
+            fit_knn(self.source, self.output, neighbors=3)
         with self.assertRaisesRegex(ValueError, "positive distance"):
             predict_pace(self.output / "model.joblib", {"distance_miles": 0})
 
@@ -168,7 +185,6 @@ class KnnPaceTests(unittest.TestCase):
             "--output",
             str(self.output),
             "--neighbors",
-            "1",
             "3",
         ]
         with patch("sys.argv", args), redirect_stdout(io.StringIO()):
@@ -198,12 +214,41 @@ class KnnPaceTests(unittest.TestCase):
     def test_invalid_neighbor_count_and_tampered_source_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "positive integer"):
             make_pipeline(0)
-        with self.assertRaisesRegex(ValueError, "internal training size"):
-            fit_knn(self.source, self.output, candidates=(1000,))
+        with self.assertRaisesRegex(ValueError, "training size"):
+            fit_knn(self.source, self.output, neighbors=1000)
         with self.source.open("ab") as stream:
             stream.write(b"tampered")
         with self.assertRaisesRegex(ValueError, "checksum/schema"):
             load_training(self.source)
+
+    def test_testing_uses_frozen_model_and_disjoint_allocated_partition(self):
+        with redirect_stdout(io.StringIO()):
+            fit_knn(self.source, self.output, neighbors=3)
+        testing = self.root / "testing.gz"
+        with gzip.open(testing, "wt", encoding="utf-8") as stream:
+            for i, row in enumerate(self.rows):
+                stream.write(json.dumps({**row, "workout_id": 100 + i}) + "\n")
+        testing.with_suffix(".build.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 3,
+                    "partition": "testing",
+                    "matched_workouts": 40,
+                    "output_sha256": sha256(testing),
+                }
+            )
+        )
+        digest = sha256(self.output / "model.joblib")
+        with patch(
+            "sklearn.pipeline.Pipeline.fit",
+            side_effect=AssertionError("Refit during testing"),
+        ):
+            report = evaluate_knn(self.output, self.source, testing)
+        self.assertEqual(report["data"]["used_records"], 40)
+        self.assertFalse(report["preprocessing_refitted"])
+        self.assertEqual(sha256(self.output / "model.joblib"), digest)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            evaluate_knn(self.output, self.source, self.source)
 
 
 if __name__ == "__main__":

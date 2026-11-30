@@ -1,6 +1,23 @@
 # Scikit-learn KNN pace baseline
 
-Implementation: [`knn_pace_model.py`](../scripts/knn_pace_model.py).
+Implementation: [`knn_pace_model.py`](../scripts/models/knn_pace_model.py).
+The workflow is separated into three scripts under `scripts/models/`:
+
+- [Feature validation and filtering](../scripts/models/knn_data_validation.py)
+  verifies partitions, filters labels, and constructs numeric feature arrays.
+  It does not fit preprocessing or modify source datasets.
+- [Internal validation](../scripts/models/knn_internal_validation.py) optionally
+  compares neighbor counts on an 80/20 training-only holdout. Each candidate
+  fits its imputation/scaling on the fitting subset only. It outputs a JSON
+  report and never reads the allocated testing partition or saves a final model.
+- [Model](../scripts/models/knn_pace_model.py) builds the sklearn pipeline,
+  fits all eligible training rows using an explicitly chosen k, persists it,
+  predicts, and evaluates the frozen model on allocated testing data.
+
+Internal validation is optional and is not invoked by `train`. To reproduce
+selection, inspect its report and pass the selected k explicitly to `train`.
+The existing fitted artifacts and recorded scores are unchanged by this refactor.
+
 Gaussian mixture features and tree regression remain deferred.
 
 ## Inputs and inference contract
@@ -45,29 +62,38 @@ sklearn's zero-distance behavior. Equal-distance boundary ties can depend on
 fitted row order. Scaling makes units comparable; it is not learned feature
 importance. No geographic weighting or calibrated prediction interval is included.
 
-## Internal validation
+## Allocated training and testing protocol
 
-Seed 42 produces an 80/20 split inside usable training rows. Each candidate
-pipeline fits preprocessing only on the internal fitting subset. Minimum
-validation MAE selects k; smaller k breaks ties. Refit the selected pipeline on
-all usable training rows. Compare against a training-median `DummyRegressor`.
+The current training command uses **all 93,957 eligible allocated training
+workouts** in one fit, with fixed `k=50`. It does not reserve an internal
+validation subset or tune parameters. Of the 94,322 allocated training rows,
+365 fail the documented target-quality policy. Preprocessing is fitted only
+on these eligible training rows.
 
-The first local run retained **93,957 of 94,322** training rows, excluding 365
-labels. Internal fitting used 75,165 rows and validation 18,792.
+The separate `evaluate` command loads the frozen model, verifies training
+provenance and disjoint workout IDs, and predicts the allocated testing data.
+It applies the same previously fixed label bounds: 23,497 of 23,580 testing
+rows are scorable, and 83 are excluded for missing/invalid/out-of-range labels.
+Neither preprocessing nor KNN is fitted during testing. The comparison baseline
+uses the stored training-label median, not a median calculated from testing.
 
-| Neighbors | Validation MAE, min/mile | Validation RMSE, min/mile |
+| Model | Allocated testing MAE, min/mile | Allocated testing RMSE, min/mile |
 | --- | --- | --- |
-| 5 | 1.4194 | 2.3988 |
-| 15 | 1.3404 | 2.2821 |
-| 25 | 1.3236 | 2.2655 |
-| 50 (selected) | 1.3178 | 2.2704 |
-| Median baseline | 1.5230 | 2.6595 |
+| KNN, fixed 50 neighbors | 1.3289 | 2.3703 |
+| Training-median baseline | 1.5567 | 2.7780 |
 
-These are development scores on the same validation subset used to select k,
-not unbiased final test results. Fifty is best among the tested candidates;
-it is not established as optimal. Runners can overlap between subsets. This is
-not unseen-runner or chronological evaluation. Keep the reserved testing
-partition untouched for final comparison with the later Gaussian/tree model.
+The original development run did use an internal 80/20 training split to compare
+5, 15, 25, and 50 neighbors before refitting on all eligible training rows.
+Its 1.3178 MAE was an internal validation score, not a held-out test score.
+Fifty was selected in that earlier training-only experiment, not using testing.
+The historical model/report is retained in `artifacts/knn-internal-validation/`.
+The current fixed-configuration fit happens to produce identical fitted model
+bytes, since the original model was already refitted on all eligible rows.
+
+This is a workout-level holdout; runners can overlap. It does not establish
+unseen-runner or chronological performance. Do not tune parameters or cleaning
+rules based on the testing results, and do not present future comparisons on
+this now-inspected testing partition as a completely untouched final evaluation.
 
 ## Local commands
 
@@ -75,17 +101,22 @@ From the repository root, with Python 3.10+:
 
 ```powershell
 python -m pip install -r tests/tooling/runtime-requirements.txt
-python -u scripts/knn_pace_model.py train --neighbors 5 15 25 50 --min-pace 2 --max-pace 60
-python scripts/knn_pace_model.py predict --input examples/knn_workout.json
+python scripts/models/knn_data_validation.py
+# Optional training-only selection; do not tune against the inspected testing set.
+python scripts/models/knn_internal_validation.py --neighbors 5 15 25 50
+python -u scripts/models/knn_pace_model.py train --neighbors 50 --min-pace 2 --max-pace 60
+python scripts/models/knn_pace_model.py evaluate
+python scripts/models/knn_pace_model.py predict --input examples/knn_workout.json
 ```
 
-The module form `python -m scripts.knn_pace_model ...` also works. Change
-`--training`, `--output`, `--seed`, or `--neighbors` for new experiments.
+The module form `python -m scripts.models.knn_pace_model ...` also works. Change
+`--training`, `--output`, or the fixed `--neighbors` for training experiments.
 Use a new output directory: existing artifacts are protected.
 
 `artifacts/knn/model.joblib` saves the fitted pipeline. The adjacent `report.json`
-records feature order, source checksum, counts, label bounds, validation scores,
-seed, package versions, and model checksum. These files are ignored because KNN
+records feature order, source checksum, counts, label bounds, training protocol,
+package versions, and model checksum. `evaluate` appends allocated testing
+counts, exclusions, metrics, and checks that model bytes stay unchanged. These files are ignored because KNN
 stores fitted training examples. Load trusted locally produced joblib files
 only: loading can execute code. Prediction requires the same sklearn version;
 reproduce the report's environment rather than moving models between versions.
