@@ -16,12 +16,15 @@ from scripts.endomondo_process_dataset import (
     sha256,
     summarize_workout,
 )
-from scripts.knn_pace_model import (
+from scripts.models.knn_data_validation import (
     FEATURES,
-    evaluate_knn,
     feature_vector,
-    fit_knn,
     load_training,
+)
+from scripts.models.knn_internal_validation import validate_knn
+from scripts.models.knn_pace_model import (
+    evaluate_knn,
+    fit_knn,
     main,
     make_pipeline,
     predict_pace,
@@ -69,6 +72,17 @@ class KnnPaceTests(unittest.TestCase):
                 }
             )
         )
+
+    def test_internal_validation_uses_only_training_subset(self):
+        report = validate_knn(self.source, candidates=(1, 3))
+        self.assertEqual(report["fitting_records"], 32)
+        self.assertEqual(report["validation_records"], 8)
+        self.assertFalse(report["reserved_testing_evaluated"])
+        self.assertIn(report["selected_neighbors"], (1, 3))
+        self.assertFalse(self.output.exists())
+        self.write_source(partition="testing")
+        with self.assertRaisesRegex(ValueError, "training partition"):
+            validate_knn(self.source, candidates=(1,))
 
     def test_feature_selection_excludes_label_ids_and_coordinates(self):
         before = feature_vector(self.rows[1])

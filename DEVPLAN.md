@@ -24,6 +24,13 @@ and are deferred until the baseline is measured.
 - [x] Run existing unit tests, lint, formatting, types, security, and dependency
   audit. Report validation limits and a suggested commit message.
 
+## KNN script separation
+
+- Separate feature filtering, optional internal validation, and model lifecycle
+  into three scripts under `scripts/models`.
+- Preserve fixed-k full-training fitting and frozen allocated-test evaluation.
+- Verify training-only holdout selection, imports, CLI entry points, and docs.
+
 ## Earlier research plan (retained context)
 
 The current baseline contract above and model guide supersede conflicting

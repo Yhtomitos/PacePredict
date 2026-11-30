@@ -12,9 +12,9 @@ provisional label filtering, and validation results.
 
 ```powershell
 python -m pip install -r tests/tooling/runtime-requirements.txt
-python -u scripts/knn_pace_model.py train --neighbors 50
-python scripts/knn_pace_model.py evaluate
-python scripts/knn_pace_model.py predict --input examples/knn_workout.json
+python -u scripts/models/knn_pace_model.py train --neighbors 50
+python scripts/models/knn_pace_model.py evaluate
+python scripts/models/knn_pace_model.py predict --input examples/knn_workout.json
 ```
 
 Training fits all eligible allocated training rows and writes ignored local

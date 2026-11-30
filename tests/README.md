@@ -243,3 +243,7 @@ then pauses without network calls. See the [local processing guide](../README.md
 [test_complete_pipeline.py](test_complete_pipeline.py) checks summary reuse,
 the paused status, absence of HTTP requests, and rejection of deprecated flags.
 Cloud extraction and stratified splitting require explicit stage flags.
+
+KNN scripts live in `scripts/models/`: data validation/filtering, optional
+training-only internal validation, and model fitting/prediction/evaluation.
+The KNN tests cover their shared contract and partition isolation.

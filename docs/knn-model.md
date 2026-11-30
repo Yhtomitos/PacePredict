@@ -1,6 +1,23 @@
 # Scikit-learn KNN pace baseline
 
-Implementation: [`knn_pace_model.py`](../scripts/knn_pace_model.py).
+Implementation: [`knn_pace_model.py`](../scripts/models/knn_pace_model.py).
+The workflow is separated into three scripts under `scripts/models/`:
+
+- [Feature validation and filtering](../scripts/models/knn_data_validation.py)
+  verifies partitions, filters labels, and constructs numeric feature arrays.
+  It does not fit preprocessing or modify source datasets.
+- [Internal validation](../scripts/models/knn_internal_validation.py) optionally
+  compares neighbor counts on an 80/20 training-only holdout. Each candidate
+  fits its imputation/scaling on the fitting subset only. It outputs a JSON
+  report and never reads the allocated testing partition or saves a final model.
+- [Model](../scripts/models/knn_pace_model.py) builds the sklearn pipeline,
+  fits all eligible training rows using an explicitly chosen k, persists it,
+  predicts, and evaluates the frozen model on allocated testing data.
+
+Internal validation is optional and is not invoked by `train`. To reproduce
+selection, inspect its report and pass the selected k explicitly to `train`.
+The existing fitted artifacts and recorded scores are unchanged by this refactor.
+
 Gaussian mixture features and tree regression remain deferred.
 
 ## Inputs and inference contract
@@ -84,12 +101,15 @@ From the repository root, with Python 3.10+:
 
 ```powershell
 python -m pip install -r tests/tooling/runtime-requirements.txt
-python -u scripts/knn_pace_model.py train --neighbors 50 --min-pace 2 --max-pace 60
-python scripts/knn_pace_model.py evaluate
-python scripts/knn_pace_model.py predict --input examples/knn_workout.json
+python scripts/models/knn_data_validation.py
+# Optional training-only selection; do not tune against the inspected testing set.
+python scripts/models/knn_internal_validation.py --neighbors 5 15 25 50
+python -u scripts/models/knn_pace_model.py train --neighbors 50 --min-pace 2 --max-pace 60
+python scripts/models/knn_pace_model.py evaluate
+python scripts/models/knn_pace_model.py predict --input examples/knn_workout.json
 ```
 
-The module form `python -m scripts.knn_pace_model ...` also works. Change
+The module form `python -m scripts.models.knn_pace_model ...` also works. Change
 `--training`, `--output`, or the fixed `--neighbors` for training experiments.
 Use a new output directory: existing artifacts are protected.
 
