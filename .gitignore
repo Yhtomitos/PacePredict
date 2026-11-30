@@ -25,3 +25,6 @@ __pycache__/
 /training-data/model-training/processed/era5-cache/
 # CDS credentials must never enter version control.
 .cdsapirc
+
+# Fitted KNN artifacts contain training examples; regenerate locally.
+/artifacts/

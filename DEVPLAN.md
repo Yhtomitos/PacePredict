@@ -1,3 +1,35 @@
+# KNN pace regression development
+
+Use scikit-learn on `feature/knn-pace-regression`. The Gaussian-mixture/tree
+pipeline remains deferred; no clustering development is included here.
+
+Recommended design: distance-weighted KNN on scaled contextual inputs, with
+training-only median imputation and explicit missing indicators. Uniform KNN
+is a simpler later comparison; custom feature weights add tuning complexity
+and are deferred until the baseline is measured.
+
+- [x] Validate the training partition manifest and load six contextual inputs.
+  Exclude IDs, timestamps, coordinates, and pace from model inputs.
+- [x] Reject unusable target labels; retain missing predictors as missing values.
+  Document the retrospective measured-heart-rate inference contract.
+- [x] Fit numeric imputation/scaling and unscaled missing indicators inside a
+  scikit-learn Pipeline. Never fit preprocessing on validation/testing data.
+- [x] Select neighbor count by MAE on a seeded internal 80/20 training split.
+  Compare against a training-median DummyRegressor and refit on all usable
+  training rows. Do not read or evaluate the reserved testing partition.
+- [x] Save the fitted pipeline, aggregate validation report, input checksum,
+  package versions, feature schema, and reproducible training command.
+- [x] Add CLI prediction from a feature JSON object, fixture unit/smoke tests,
+  dependency auditing, and local usage documentation. Fit a first local model.
+- [x] Run existing unit tests, lint, formatting, types, security, and dependency
+  audit. Report validation limits and a suggested commit message.
+
+## Earlier research plan (retained context)
+
+The current baseline contract above and model guide supersede conflicting
+assumptions below. Future history features, calibration, and the Gaussian/tree
+track remain research tasks rather than completed baseline capabilities.
+
 # PacePredict: two-model research development plan
 
 Status: planning only for modelling. The complete workout join exists; neither

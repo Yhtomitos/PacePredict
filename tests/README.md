@@ -4,6 +4,17 @@ Tool configuration and pinned development dependencies live in `tests/tooling/`.
 Semgrep rules and their deliberately unsafe fixtures live in `tests/semgrep/`.
 GitHub requires workflow entry points under `.github/workflows/`.
 
+## KNN model tests
+
+Install `tooling/runtime-requirements.txt` before running tests. It now includes
+scikit-learn and joblib; the existing CI jobs install and audit this manifest.
+Run `python -m unittest tests.test_knn_pace_model -v` for focused model checks.
+Tests use tiny synthetic training partitions and never read held-out data.
+They check numeric distance weighting, feature exclusion, missing indicators,
+no preprocessing refit at prediction, label policies, partition/checksum guards,
+artifact round trips, and train/predict CLI behavior. See the
+[model guide](../docs/knn-model.md) for the local interpreter selection and usage.
+
 | Check | Configuration | Purpose |
 | --- | --- | --- |
 | Ruff | `tooling/ruff.toml` | Lint, imports, Pyflakes, Bugbear, complexity (maximum 10), formatting |
@@ -167,9 +178,10 @@ Keep application-code fixes on their relevant feature branch. This test branch
 is based on the filtering branch so these checks can exercise its current code.
 CI checks formatting; it does not rewrite source files.
 
-`tooling/runtime-requirements.txt` is currently empty because the runtime uses
-only Python's standard library. Add pinned runtime packages there when needed;
-the development manifest includes it so pip-audit also checks those packages.
+`tooling/runtime-requirements.txt` pins the model's scikit-learn and joblib
+dependencies. Dataset processing itself uses the standard library, with an
+optional cloud decoder manifest. The development manifest includes runtime
+requirements so pip-audit also checks model dependencies.
 
 ## Semgrep
 
