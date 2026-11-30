@@ -1,0 +1,18 @@
+{
+  "provider": "Google ARCO-ERA5",
+  "store": "https://storage.googleapis.com/gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3/",
+  "source_sha256": "74cc21ed201a51b82d7cb4638a061da7c6285d9f0802eac3cd59c83d58d08888",
+  "selection": "equal-spaced sorted year/10-degree-tile groups",
+  "samples": 32,
+  "matched": 32,
+  "eligible_workouts": 117902,
+  "full_pool_unique_hours": 28255,
+  "sample_unique_hours": 32,
+  "workers": 4,
+  "elapsed_seconds": 7.251751099996909,
+  "downloaded_bytes": 150465495,
+  "cached_bytes": 0,
+  "estimated_full_pool_transfer_gib": 123.73209934521583,
+  "estimated_full_pool_hours_at_sample_rate": 1.7786304455764987,
+  "limitations": "Small sample; bandwidth and concurrency may vary. Warm-cache runs cannot estimate cold retrieval time reliably."
+}

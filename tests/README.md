@@ -112,7 +112,7 @@ mapping, and transactional rollback after extraction failure. Its network and
 array decoders are mocked, so these tests need no optional cloud packages.
 
 ```console
-python scripts/endomondo_process_dataset.py --split-input training-data/model-training/processed/final/weather-workouts.json.gz --test-size 23580 --split-seed 42
+python scripts/endomondo_process_dataset.py --split-input training-data/model-training/processed/final/planned-workouts.json.gz --test-size 23580 --split-seed 42
 ```
 
 Default outputs are `processed/final/training-workouts.json.gz` and
@@ -127,14 +127,26 @@ the higher bin; values outside the boundaries enter the outer bins):
 | Context | Boundaries |
 | --- | --- |
 | Distance, miles | 3, 6, 13, 26 |
-| Elevation gain plus loss, metres | 50, 200, 500, 1,000 |
-| Temperature, Celsius | 0, 10, 20, 30 |
+| Elevation gain, metres | 50, 200, 500, 1,000 |
+| Elevation loss, metres | 50, 200, 500, 1,000 |
 | Relative humidity, percent | 40, 60, 80 |
+| Temperature, Celsius | 0, 10, 20, 30 |
+| Measured average heart rate, BPM | 120, 140, 160, 180 |
+
+The joint key follows the table order. Gain and loss are independent inputs;
+equal total elevation change does not imply the same stratum. Heart-rate bins
+are fixed sampling categories, not personalized effort or fitness zones.
+Fixed boundaries are declared before sampling and are not optimized using pace
+labels. No model feature scaling or estimation is performed by this split.
 
 Missing or invalid values enter explicit `-1` buckets. Missing weather causes
 the default split to stop; `--allow-missing-weather` explicitly permits those
 buckets. If all weather is null, this balances only distance/elevation and
-missingness, not actual temperature or humidity.
+heart rate/missingness, not actual temperature or humidity. Missing heart rate,
+distance, gain, or loss does not drop a workout or trigger a weather error.
+Distance and heart rate must be positive and finite; gain/loss nonnegative;
+humidity between 0 and 100; temperature finite. No physiological HR cutoff or
+imputation is applied.
 
 Largest-remainder allocation gives exactly the requested test count while
 keeping each stratum within one record of its ideal proportional quota.
@@ -148,6 +160,8 @@ it does not measure unseen-user generalization or future chronological
 performance. Hold the testing partition out of model fitting and tuning.
 Fixtures in `test_stratified_split.py` check exact quotas, boundary/missing
 handling, identity conservation, no overlap, reproducibility, and file safety.
+The [testing dataset notes](../training-data/model-training/testing/README.md)
+record the generated counts and sampling limitations.
 
 Keep application-code fixes on their relevant feature branch. This test branch
 is based on the filtering branch so these checks can exercise its current code.

@@ -110,6 +110,15 @@ Missing weather prevents splitting unless explicitly allowed with
 `--allow-missing-weather`. Keep the unsplit pool out of model training to avoid
 including testing workouts. Run `--help` for path overrides.
 
+The current split contains **94,322 training** and **23,580 testing** workouts.
+Joint strata use distance, elevation gain, elevation loss, humidity,
+temperature, and measured average heart rate. The split uses seed 42 and
+proportional largest-remainder allocation across 3,604 occupied strata;
+seeded SHA-256 ID ranks select workouts without replacement. See the
+[sampling scheme](training-data/model-training/testing/README.md) for fixed
+boundaries, missing-value handling, and evaluation limitations. Both partition
+manifests retain per-stratum quotas, source checksum, and feature order.
+
 ## Validation and tests
 
 ### Direct cloud ERA5 benchmark
