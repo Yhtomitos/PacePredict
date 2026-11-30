@@ -89,6 +89,13 @@ extraction, commits scalar progress, and pauses. The default command makes no
 weather requests. Retired provider tests and CDS/NetCDF dependencies were removed.
 Fixture tests mock external traffic; CI never downloads real weather.
 
+[test_cloud_merge.py](test_cloud_merge.py) validates the local merge using
+different grid points and reversed workout order, preservation of all other
+fields and existing weather, Celsius/humidity calculations, and in-place
+manifest verification. Wrong cache bindings, incomplete extraction, and missing
+scalars must fail before the source is replaced.
+Run `python -m unittest tests.test_cloud_merge -v` for focused verification.
+
 ## Stratified train/test split
 
 The optional [cloud benchmark](benchmark_cloud_era5.py) runs only when invoked

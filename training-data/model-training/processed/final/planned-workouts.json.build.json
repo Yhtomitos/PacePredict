@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "status": "weather_pending",
+  "status": "weather_enriched",
   "required_fields": [
     "workout_id",
     "user_id",
@@ -26,7 +26,7 @@
     "hr": "3d3134cacaff04b0fd3e571c53e259dd293e3e940b26b7fd947676b858b277e0",
     "meta": "f12633face23309eb4b2b12221965d1949421bd1bf3c6607803cddd60b2a8469"
   },
-  "output_sha256": "74cc21ed201a51b82d7cb4638a061da7c6285d9f0802eac3cd59c83d58d08888",
+  "output_sha256": "9dd0bf7ac0ef8599f5e171de02784ba4be304052806370bfcfe5b94c80564cad",
   "record_order": "Outdoor Meta source order; inner join by ID",
   "filter": "sport == run in both sources; treadmill excluded",
   "overlap_precedence": "Meta overwrites HR except timestamps",
@@ -34,5 +34,21 @@
   "heart_rate_definition": "Trapezoidal time-weighted measured BPM",
   "coordinate_definition": "First valid paired coordinates",
   "missing_values": "Null; no imputation or measurement filtering",
-  "weather_definition": "Null pending separate enrichment"
+  "weather_definition": {
+    "provider": "Google ARCO-ERA5",
+    "store": "https://storage.googleapis.com/gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3/",
+    "matching": "Nearest 0.25-degree grid; nearest UTC hour; half-hour ties up; grid ties use round-to-even",
+    "temperature": "2m_temperature Kelvin minus 273.15",
+    "humidity": "Magnus 17.625/243.04 from 2m temperature and dew point; capped at 100 percent",
+    "scope": "Start conditions; no elevation downscaling",
+    "attribution": "Copernicus C3S ERA5; Google ARCO-ERA5",
+    "counts": {
+      "records": 117902,
+      "filled_temperature": 117902,
+      "filled_humidity": 117902
+    },
+    "fields": 56510,
+    "source_objects_sha256": "c33c2e8b8d8cabb523743c3e56f347bdb125a2a1950076dc0fa2ffdb8d0f6e6a"
+  },
+  "weather_source_sha256": "74cc21ed201a51b82d7cb4638a061da7c6285d9f0802eac3cd59c83d58d08888"
 }

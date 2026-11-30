@@ -448,13 +448,44 @@ def run_cloud_step_command(parser: argparse.ArgumentParser, args: Any) -> None:
         or args.meta
     ):
         parser.error("--cloud-step is a separate resumable download mode")
-    cloud_step(args.weather_input or args.output, args.era5_cache)
+    cloud_step(
+        args.weather_input or args.output,
+        args.era5_cache,
+        until=args.cloud_until,
+    )
 
 
-def cloud_step(source: Path, cache: Path) -> dict[str, int]:
-    """Perform exactly one weather-field download, then return to the caller.
+def cloud_one(
+    connection: sqlite3.Connection, source: Path, digest: str
+) -> int:
+    """Commit one field independently so interrupted batches retain progress.
 
-    Input: Verified summary and persistent compact cache outside raw storage.
+    Input: Open scalar database, source archive, and expected source checksum.
+    Output: Transferred bytes; field values and completion committed together.
+    """
+    connection.execute("BEGIN IMMEDIATE")
+    pending = connection.execute(
+        "SELECT DISTINCT p.hour, v.variable FROM points p CROSS JOIN "
+        "(SELECT ? AS variable UNION ALL SELECT ?) v LEFT JOIN jobs j "
+        "ON j.hour=p.hour AND j.variable=v.variable "
+        "WHERE j.hour IS NULL ORDER BY p.hour, v.variable DESC LIMIT 1",
+        ERA5_VARIABLES,
+    ).fetchone()
+    if pending is None:
+        raise ValueError("No pending cloud field before the requested target")
+    transferred = cloud_extract_field(connection, *pending)
+    if sha256(source) != digest:
+        raise ValueError("Source changed during cloud extraction")
+    connection.commit()
+    return transferred
+
+
+def cloud_step(
+    source: Path, cache: Path, *, until: int | None = None
+) -> dict[str, int]:
+    """Extract one field or a bounded batch, then return to the caller.
+
+    Input: Summary, compact cache, and optional cumulative field target.
     Output: Download counts; rerunning resumes at the next incomplete object.
     """
     report = verified_summary(source)
@@ -476,19 +507,6 @@ def cloud_step(source: Path, cache: Path) -> dict[str, int]:
                 "INSERT INTO metadata VALUES ('layout', ?)",
                 (encoded(cloud_validate_layout()),),
             )
-        pending = connection.execute(
-            "SELECT DISTINCT p.hour, v.variable FROM points p CROSS JOIN "
-            "(SELECT ? AS variable UNION ALL SELECT ?) v LEFT JOIN jobs j "
-            "ON j.hour=p.hour AND j.variable=v.variable "
-            "WHERE j.hour IS NULL ORDER BY p.hour, v.variable DESC LIMIT 1",
-            ERA5_VARIABLES,
-        ).fetchone()
-        transferred = 0
-        if pending is not None:
-            status("Downloading ONE cloud field", variable=pending[1])
-            transferred = cloud_extract_field(connection, *pending)
-        if sha256(source) != report["output_sha256"]:
-            raise ValueError("Source changed during cloud extraction")
         connection.commit()
         completed = connection.execute("SELECT COUNT(*) FROM jobs").fetchone()[
             0
@@ -499,13 +517,38 @@ def cloud_step(source: Path, cache: Path) -> dict[str, int]:
                 "SELECT COUNT(DISTINCT hour) FROM points"
             ).fetchone()[0]
         )
+        target = min(
+            total,
+            completed + 1000,
+            until if until is not None else completed + 1,
+        )
+        transferred = 0
+        status(
+            "Cloud batch started",
+            completed_fields=completed,
+            target_fields=target,
+            total_fields=total,
+        )
+        while completed < target:
+            transferred += cloud_one(
+                connection, source, report["output_sha256"]
+            )
+            completed += 1
+            if completed % 25 == 0 or completed == target:
+                status(
+                    "Cloud extraction progress",
+                    completed_fields=completed,
+                    target_fields=target,
+                    downloaded_bytes=transferred,
+                )
     counts = {
         "completed_fields": completed,
         "total_fields": total,
         "downloaded_bytes": transferred,
     }
     status(
-        "PAUSED: one-download step finished; rerun only to continue", **counts
+        "PAUSED: cloud extraction checkpoint reached; rerun only to continue",
+        **counts,
     )
     return counts
 
@@ -542,6 +585,163 @@ STRATUM_BOUNDS = {
     "temperature_c": (0.0, 10.0, 20.0, 30.0),
     "relative_humidity_pct": (40.0, 60.0, 80.0),
 }
+
+
+def cloud_cache_report(
+    connection: sqlite3.Connection, source_digest: str
+) -> dict[str, Any]:
+    """Validate cache binding/completeness and record object provenance.
+
+    Input: Read-only cache snapshot and checksum of the original summary.
+    Output: Aggregate provenance; mismatches or incomplete downloads raise.
+    """
+    binding = connection.execute(
+        "SELECT value FROM metadata WHERE key='binding'"
+    ).fetchone()
+    expected = encoded(
+        {"source_sha256": source_digest, "store": CLOUD_ERA5_URL}
+    )
+    if binding is None or binding[0] != expected:
+        raise ValueError("Cloud scalar cache belongs to another source/store")
+    missing = connection.execute(
+        "SELECT COUNT(*) FROM (SELECT DISTINCT hour FROM points) p CROSS JOIN "
+        "(SELECT ? AS variable UNION ALL SELECT ?) v LEFT JOIN jobs j "
+        "ON j.hour=p.hour AND j.variable=v.variable WHERE j.hour IS NULL",
+        ERA5_VARIABLES,
+    ).fetchone()[0]
+    if missing:
+        raise ValueError("Cloud field extraction is incomplete")
+    digest = hashlib.sha256()
+    fields = 0
+    for record in connection.execute(
+        "SELECT hour, variable, sha256, bytes FROM jobs "
+        "ORDER BY hour, variable"
+    ):
+        digest.update(encoded(record))
+        fields += 1
+    return {"fields": fields, "source_objects_sha256": digest.hexdigest()}
+
+
+def cloud_weather_values(
+    connection: sqlite3.Connection, row: dict[str, Any]
+) -> tuple[float, float]:
+    """Look up both weather scalars at this workout's exact matched grid/hour.
+
+    Input: Cache snapshot and original workout coordinates/start timestamp.
+    Output: Temperature in Celsius and derived relative humidity in percent.
+    """
+    point = cloud_point(row)
+    if point is None:
+        raise ValueError("Workout has no valid weather coordinates/time")
+    hour, lat, lon = point
+    values = []
+    for variable in ERA5_VARIABLES:
+        record = connection.execute(
+            "SELECT value FROM scalars WHERE hour=? AND variable=? "
+            "AND lat=? AND lon=?",
+            (hour, variable, lat, lon),
+        ).fetchone()
+        value = numeric(record[0]) if record else None
+        if value is None or value <= 0:
+            raise ValueError("Missing or invalid weather scalar for a workout")
+        values.append(value)
+    humidity = era5_humidity(*values)
+    if humidity is None:
+        raise ValueError("Cannot derive valid humidity for a workout")
+    return values[0] - 273.15, humidity
+
+
+def write_cloud_weather(
+    connection: sqlite3.Connection, source: Path, destination: Path
+) -> dict[str, int]:
+    """Fill only missing weather fields while preserving workout order/data.
+
+    Input: Cache snapshot, source summary, and private staging gzip path.
+    Output: Deterministic JSONL archive and field/record counts.
+    """
+    counts = {"records": 0, "filled_temperature": 0, "filled_humidity": 0}
+    with gzip_output(destination) as stream:
+        for row in summary_rows(source):
+            temperature, humidity = cloud_weather_values(connection, row)
+            for key, value, count in (
+                ("temperature_c", temperature, "filled_temperature"),
+                ("relative_humidity_pct", humidity, "filled_humidity"),
+            ):
+                if row[key] is None:
+                    row[key] = value
+                    counts[count] += 1
+            stream.write(encoded(row))
+            counts["records"] += 1
+            if counts["records"] % 10000 == 0:
+                status("Merging cached weather", **counts)
+    return counts
+
+
+def merge_cloud_weather(
+    source: Path, output: Path, cache: Path
+) -> dict[str, Any]:
+    """Publish cached weather into the source dataset or a new summary path.
+
+    Input: Verified summary, output path, and complete local scalar cache.
+    Output: Enriched gzip/manifest; no network calls or changes to the cache.
+    """
+    report = verified_summary(source)
+    digest = report["output_sha256"]
+    if output.resolve().is_relative_to((PROCESSED.parent / "raw").resolve()):
+        raise ValueError("Weather output must be outside original raw storage")
+    manifest = output.with_suffix(".build.json")
+    if source.resolve() != output.resolve() and (
+        output.exists() or manifest.exists()
+    ):
+        raise ValueError("Weather output must be new or the source itself")
+    database = (cache / "cloud-scalars.sqlite").resolve()
+    if not database.is_file():
+        raise ValueError("Cloud scalar cache does not exist")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with closing(
+        sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
+    ) as connection:
+        connection.execute("BEGIN")
+        provenance = cloud_cache_report(connection, digest)
+        with tempfile.TemporaryDirectory(
+            dir=output.parent, prefix=".combine-"
+        ) as tmp:
+            staging = Path(tmp)
+            counts = write_cloud_weather(
+                connection, source, staging / "data.gz"
+            )
+            if counts["records"] != report["matched_workouts"]:
+                raise ValueError("Weather merge changed the workout count")
+            if sha256(source) != digest:
+                raise ValueError("Source changed during the weather merge")
+            report.update(
+                {
+                    "status": "weather_enriched",
+                    "weather_source_sha256": digest,
+                    "output_sha256": sha256(staging / "data.gz"),
+                    "weather_definition": {
+                        "provider": "Google ARCO-ERA5",
+                        "store": CLOUD_ERA5_URL,
+                        "matching": "Nearest 0.25-degree grid; "
+                        "nearest UTC hour; "
+                        "half-hour ties up; grid ties use round-to-even",
+                        "temperature": "2m_temperature Kelvin minus 273.15",
+                        "humidity": "Magnus 17.625/243.04 from 2m temperature "
+                        "and dew point; capped at 100 percent",
+                        "scope": "Start conditions; no elevation downscaling",
+                        "attribution": "Copernicus C3S ERA5; Google ARCO-ERA5",
+                        "counts": counts,
+                        **provenance,
+                    },
+                }
+            )
+            (staging / "report.json").write_text(
+                json.dumps(report, indent=2) + "\n", encoding="utf-8"
+            )
+            publish_file(staging / "data.gz", output)
+            publish_file(staging / "report.json", manifest)
+    status("Cached weather merged and published", **counts)
+    return report
 
 
 def workout_stratum(row: dict[str, Any]) -> tuple[int, ...]:
@@ -1247,7 +1447,21 @@ def main() -> None:
         action="store_true",
         help="Extract one cloud weather field, save scalars, and pause",
     )
+    parser.add_argument(
+        "--cloud-until",
+        type=int,
+        help="Cumulative completed-field checkpoint; at most 1000 per run",
+    )
+    parser.add_argument(
+        "--merge-cloud-weather",
+        action="store_true",
+        help="Merge completed cloud scalars locally into --output",
+    )
     args = parser.parse_args()
+    if args.merge_cloud_weather:
+        run_cloud_merge_command(parser, args)
+        return
+    validate_cloud_target(parser, args)
     if args.cloud_step:
         run_cloud_step_command(parser, args)
         return
@@ -1255,7 +1469,9 @@ def main() -> None:
         run_split_command(parser, args)
         return
     if args.weather_input is not None:
-        parser.error("--weather-input requires --cloud-step")
+        parser.error(
+            "--weather-input requires a cloud extraction or merge mode"
+        )
     if args.source is None and not args.summary_only:
         if args.replace:
             parser.error("--replace is migration-only")
@@ -1276,6 +1492,46 @@ def main() -> None:
             args.output,
         )
     print("Flattening succeeded")
+
+
+def validate_cloud_target(parser: argparse.ArgumentParser, args: Any) -> None:
+    """Reject checkpoints outside extraction mode.
+
+    Input: Parsed CLI arguments.
+    Output: Argument error for invalid checkpoint settings.
+    """
+    if args.cloud_until is not None and (
+        not args.cloud_step or args.cloud_until < 1
+    ):
+        parser.error(
+            "--cloud-until requires --cloud-step and a positive target"
+        )
+
+
+def run_cloud_merge_command(
+    parser: argparse.ArgumentParser, args: Any
+) -> None:
+    """Route explicit local merging without downloading or splitting.
+
+    Input: Parsed CLI settings.
+    Output: In-place or new-path enriched summary with verified manifest.
+    """
+    if (
+        args.cloud_step
+        or args.cloud_until is not None
+        or args.source
+        or args.split_input
+        or args.hr
+        or args.meta
+        or args.replace
+        or args.summary_only
+    ):
+        parser.error(
+            "--merge-cloud-weather cannot be combined with other stages"
+        )
+    merge_cloud_weather(
+        args.weather_input or args.output, args.output, args.era5_cache
+    )
 
 
 def verified_summary(path: Path) -> dict[str, Any]:

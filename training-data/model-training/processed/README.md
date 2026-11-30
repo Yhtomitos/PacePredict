@@ -45,8 +45,9 @@ no decompressed sources or intermediate datasets are retained.
 
 The summary contains IDs, UTC start time, distance in miles, start coordinates,
 elevation gain/loss in metres, time-weighted average heart rate, temperature,
-humidity, and average pace in minutes per mile. Weather awaits enrichment;
-invalid measurements remain null. Measured heart rate is retrospective.
+humidity, and average pace in minutes per mile. The tracked summary includes
+temperature and humidity for all 117,902 workouts; fresh raw builds require
+enrichment. Invalid measurements remain null. Heart rate is retrospective.
 The rebuilt archive uses this schema; the former version-2 join was removed.
 
 Optional migration from a previously joined version-1 or version-2 archive:
@@ -78,6 +79,12 @@ humidity. This mode accumulates the compact cache rather than publishing a
 partially filled dataset. The default command prepares/reuses the summary and
 pauses without network access. See the
 [local processing guide](../../../README.md#complete-processing-locally).
+
+After all fields have been extracted, `--merge-cloud-weather` fills missing
+weather in the summary and updates its manifest without downloading. The
+tracked summary has completed this merge. Its manifest records the original
+source checksum, matching method, units, field counts, and aggregate digest of
+source object checksums. The local cache retains the original source binding.
 
 Deprecated provider clients were removed. Existing legacy download files and
 caches are retained locally but are not used by the processor.

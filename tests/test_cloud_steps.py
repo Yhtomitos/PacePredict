@@ -113,6 +113,15 @@ class CloudStepTests(unittest.TestCase):
         self.array.__getitem__.side_effect = None
         self.assertEqual(self.step()["completed_fields"], 1)
 
+    def test_batch_stops_at_cumulative_target_without_repeating_fields(self):
+        self.step()
+        with redirect_stdout(io.StringIO()):
+            counts = cloud_step(self.source, self.cache, until=2)
+            repeated = cloud_step(self.source, self.cache, until=2)
+        self.assertEqual(counts["completed_fields"], 2)
+        self.assertEqual(repeated["downloaded_bytes"], 0)
+        self.assertEqual(self.fetch.call_count, 2)
+
     def test_changed_source_rejected_without_download(self):
         self.step()
         with closing(

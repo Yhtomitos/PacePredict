@@ -30,8 +30,9 @@ with gzip.open(path, "rt", encoding="utf-8") as source:
 ```
 
 The integrated processor filters outdoor runs, joins HR and Meta by workout ID,
-checks user IDs, and summarizes sensor arrays. Temperature and humidity remain
-null until weather enrichment. Invalid measurements remain null.
+checks user IDs, and summarizes sensor arrays. The tracked summary now includes
+ERA5 temperature and humidity for all 117,902 workouts. Fresh raw builds leave
+weather null until local enrichment. Invalid measurements remain null.
 
 Rebuild to a new filename without modifying the existing archive:
 
@@ -78,8 +79,23 @@ Existing local legacy caches are preserved, but are no longer read by the script
 
 The current summary contains 117,902 workouts requiring 28,255 unique UTC hours
 and 56,510 field objects. Retrieval currently accumulates scalar values only;
-publication of a weather-enriched archive is a subsequent stage, not performed
-by `--cloud-step`. Existing non-weather data remains unchanged. Measured average
+publication is a separate local step, not performed by `--cloud-step`:
+
+```powershell
+python -u scripts/endomondo_process_dataset.py --merge-cloud-weather
+```
+
+This fills missing temperature/humidity in the existing summary and updates
+its build manifest. It verifies the original source checksum against the cache,
+rejects incomplete downloads or missing workout scalars, converts Kelvin to
+Celsius, and derives humidity using the Magnus equation. Workouts are matched
+by their rounded UTC start hour and nearest grid coordinates. IDs, row order,
+non-weather fields, and existing non-null weather values are preserved.
+To retain the original summary, specify `--weather-input SOURCE --output NEW`.
+The cache remains bound to the pre-merge source checksum for provenance;
+do not rerun extraction or merge against the already enriched source.
+The tracked dataset has completed this merge, with no missing weather values.
+Existing non-weather data remains unchanged. Measured average
 heart rate is retrospective and cannot be assumed known before a planned run.
 
 For an already enriched archive, split without downloading:
@@ -103,6 +119,12 @@ For download-by-download processing with minimal retained storage, run:
 ```powershell
 python -u scripts/endomondo_process_dataset.py --cloud-step
 ```
+
+To pause at a cumulative checkpoint instead, use
+`--cloud-step --cloud-until 1000`, then `--cloud-until 2000` after confirming
+continuation. Each invocation processes at most 1,000 new fields, commits after
+every field, and exits at the checkpoint. Omitting `--cloud-until` retains the
+single-field behavior. Progress prints every 25 fields.
 
 Install the cloud benchmark dependencies below first (Python 3.11+).
 Each invocation downloads **exactly one weather field**, extracts all required
