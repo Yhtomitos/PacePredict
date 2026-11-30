@@ -14,9 +14,9 @@ and are deferred until the baseline is measured.
   Document the retrospective measured-heart-rate inference contract.
 - [x] Fit numeric imputation/scaling and unscaled missing indicators inside a
   scikit-learn Pipeline. Never fit preprocessing on validation/testing data.
-- [x] Select neighbor count by MAE on a seeded internal 80/20 training split.
-  Compare against a training-median DummyRegressor and refit on all usable
-  training rows. Do not read or evaluate the reserved testing partition.
+- [x] Fit fixed k=50 on all eligible allocated training rows; no internal split.
+  Evaluate the frozen model on allocated testing data only when explicitly
+  requested. Record the earlier training-only k selection as historical context.
 - [x] Save the fitted pipeline, aggregate validation report, input checksum,
   package versions, feature schema, and reproducible training command.
 - [x] Add CLI prediction from a feature JSON object, fixture unit/smoke tests,

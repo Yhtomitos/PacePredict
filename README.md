@@ -12,12 +12,16 @@ provisional label filtering, and validation results.
 
 ```powershell
 python -m pip install -r tests/tooling/runtime-requirements.txt
-python -u scripts/knn_pace_model.py train
+python -u scripts/knn_pace_model.py train --neighbors 50
+python scripts/knn_pace_model.py evaluate
 python scripts/knn_pace_model.py predict --input examples/knn_workout.json
 ```
 
-Training writes ignored local artifacts and never evaluates the reserved testing
-partition. The Gaussian-mixture/tree pipeline remains deferred.
+Training fits all eligible allocated training rows and writes ignored local
+artifacts. The explicit `evaluate` command scores the frozen model on the
+allocated testing partition. Current test MAE is 1.3289 min/mile across 23,497
+scorable testing rows; 83 labels fail the fixed quality policy. The
+Gaussian-mixture/tree pipeline remains deferred.
 
 ## Training data
 
