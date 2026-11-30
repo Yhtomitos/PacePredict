@@ -2,6 +2,23 @@
 
 PacePredict is a running pace estimator built around a regression model.
 
+## KNN pace model
+
+The first baseline uses scikit-learn distance-weighted KNN with training-fitted
+preprocessing. It predicts average pace from distance, elevation gain/loss,
+measured average HR, temperature, and humidity. See the
+[model guide](docs/knn-model.md) for missing values, training commands,
+provisional label filtering, and validation results.
+
+```powershell
+python -m pip install -r tests/tooling/runtime-requirements.txt
+python -u scripts/knn_pace_model.py train
+python scripts/knn_pace_model.py predict --input examples/knn_workout.json
+```
+
+Training writes ignored local artifacts and never evaluates the reserved testing
+partition. The Gaussian-mixture/tree pipeline remains deferred.
+
 ## Training data
 
 Retained datasets live under `training-data/model-training/`:
