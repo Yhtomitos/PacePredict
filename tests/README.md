@@ -45,7 +45,7 @@ they do not validate schema-version-3 summaries.
 For the full pipeline, run one command from the repository root:
 
 ```console
-python -m scripts.endomondo_process_dataset
+python -m scripts.endomondo_process_dataset --summary-only
 ```
 
 Defaults read `raw/endomondoHR.json.gzip` and `raw/endomondoMeta.json.gzip`
@@ -82,46 +82,72 @@ Full arrays stay in the input archive when using a distinct output path.
 
 ## Weather enrichment
 
-Enrich the current summary without rerunning the raw-data pipeline:
+Only direct cloud extraction is supported. See the
+[local processing guide](../README.md#complete-processing-locally) for optional
+dependencies and the explicit `--cloud-step` command. It performs one field
+extraction, commits scalar progress, and pauses. The default command makes no
+weather requests. Retired provider tests and CDS/NetCDF dependencies were removed.
+Fixture tests mock external traffic; CI never downloads real weather.
+
+[test_cloud_merge.py](test_cloud_merge.py) validates the local merge using
+different grid points and reversed workout order, preservation of all other
+fields and existing weather, Celsius/humidity calculations, and in-place
+manifest verification. Wrong cache bindings, incomplete extraction, and missing
+scalars must fail before the source is replaced.
+Run `python -m unittest tests.test_cloud_merge -v` for focused verification.
+
+## Stratified train/test split
+
+The optional [cloud benchmark](benchmark_cloud_era5.py) runs only when invoked
+explicitly; unittest discovery and CI never download its sample fields.
+Install [benchmark dependencies](tooling/requirements-cloud-benchmark.txt)
+with Python 3.11+ and follow the [benchmark guide](../README.md#direct-cloud-era5-benchmark).
+[Recorded results](benchmarks/cloud-era5.json) contain aggregate statistics
+without workout identifiers or coordinates. The benchmark selection and
+rate-limit handling have separate mocked tests in [test_cloud_benchmark.py](test_cloud_benchmark.py).
+
+[test_cloud_steps.py](test_cloud_steps.py) checks single-field pauses, resuming
+without repeated downloads, scalar-only storage, source binding, coordinate
+mapping, and transactional rollback after extraction failure. Its network and
+array decoders are mocked, so these tests need no optional cloud packages.
 
 ```console
-python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
+python scripts/endomondo_process_dataset.py --split-input training-data/model-training/processed/final/weather-workouts.json.gz --test-size 23580 --split-seed 42
 ```
 
-`test_weather_enrichment.py` mocks all HTTP traffic. It checks UTC/offset and
-midnight matching, invalid metadata, existing-value preservation, cache reuse,
-resumption after a request-budget interruption, API units and array validation,
-429 exponential backoff, partial weather, counts, checksums, and source safety.
-Normal CI never downloads weather.
+Default outputs are `processed/final/training-workouts.json.gz` and
+`testing/testing-workouts.json.gz` beneath `training-data/model-training/`.
+Override with `--training-output` and `--testing-output`. The input remains
+an unsplit source pool: train models only on the training partition. Test IDs
+are excluded from the training output. Existing files are protected.
 
-The fixed [Open-Meteo historical API](https://open-meteo.com/en/docs/historical-weather-api)
-request uses ERA5, hourly `temperature_2m` (Celsius) and
-`relative_humidity_2m` (percent), UTC, and Unix timestamps. Coordinates are
-rounded to four decimals; the nearest start hour is selected, with half-hour
-ties rounded upward, including across midnight. These are modelled start
-conditions, not measured weather or workout-duration averages. Missing metadata,
-missing hours, null values, and out-of-range humidity remain null. Existing
-non-null fields are preserved. The manifest reports complete/partial status,
-missing-field counts, model, matching method, provider, and source checksum.
+Joint strata use the following fixed upper boundaries (boundary values enter
+the higher bin; values outside the boundaries enter the outer bins):
 
-Successful daily responses, request parameters, grid metadata, and retrieval
-times persist in the ignored `processed/weather-cache.sqlite` file. Override
-with `--weather-cache PATH`; the cache contains location metadata and stays
-local. Entries have no expiry. Successful responses survive interrupted jobs.
-Malformed responses and permanent API errors stop the job without publishing.
+| Context | Boundaries |
+| --- | --- |
+| Distance, miles | 3, 6, 13, 26 |
+| Elevation gain plus loss, metres | 50, 200, 500, 1,000 |
+| Temperature, Celsius | 0, 10, 20, 30 |
+| Relative humidity, percent | 40, 60, 80 |
 
-Each uncached HTTP attempt is spaced at least one second apart. A run defaults
-to at most 1,000 attempts (`--max-weather-requests N`, or 0 for cache-only).
-Reaching that budget stops publication; rerun the same command to reuse cached
-progress. Retries count toward the budget. Transient network errors, HTTP 429,
-and HTTP 5xx receive up to five attempts with exponential backoff and
-`Retry-After` support. Other HTTP errors fail immediately.
+Missing or invalid values enter explicit `-1` buckets. Missing weather causes
+the default split to stop; `--allow-missing-weather` explicitly permits those
+buckets. If all weather is null, this balances only distance/elevation and
+missingness, not actual temperature or humidity.
 
-The free API is for non-commercial use and currently limits requests to fewer
-than 10,000/day, 5,000/hour, and 600/minute; track cumulative usage across runs
-and other applications sharing your IP. The per-run budget does not track
-daily usage. See [Open-Meteo terms](https://open-meteo.com/en/terms).
-Retain the manifest's Open-Meteo attribution (CC BY 4.0) when sharing results.
+Largest-remainder allocation gives exactly the requested test count while
+keeping each stratum within one record of its ideal proportional quota.
+Sparse strata can receive no test records. Seeded SHA-256 ranks select IDs
+within each stratum without replacement; membership is independent of source
+row order. Both output manifests contain the source checksum, seed, boundaries,
+per-stratum counts, partition label, row count, and compressed checksum.
+
+This is a workout-level random holdout. Runners may occur in both partitions;
+it does not measure unseen-user generalization or future chronological
+performance. Hold the testing partition out of model fitting and tuning.
+Fixtures in `test_stratified_split.py` check exact quotas, boundary/missing
+handling, identity conservation, no overlap, reproducibility, and file safety.
 
 Keep application-code fixes on their relevant feature branch. This test branch
 is based on the filtering branch so these checks can exercise its current code.
@@ -183,3 +209,11 @@ References: [Ruff](https://docs.astral.sh/ruff/),
 [Semgrep rule tests](https://semgrep.dev/docs/writing-rules/testing-rules),
 [pip-audit](https://github.com/pypa/pip-audit),
 [CodeQL](https://github.com/github/codeql-action).
+
+## Default complete pipeline and console status
+
+Running the processor without a stage flag builds or verifies the summary,
+then pauses without network calls. See the [local processing guide](../README.md#complete-processing-locally).
+[test_complete_pipeline.py](test_complete_pipeline.py) checks summary reuse,
+the paused status, absence of HTTP requests, and rejection of deprecated flags.
+Cloud extraction and stratified splitting require explicit stage flags.

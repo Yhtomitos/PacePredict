@@ -8,50 +8,168 @@ Retained datasets live under `training-data/model-training/`:
 
 - `raw/endomondoHR.json.gzip` and `raw/endomondoMeta.json.gzip` preserve the
   original unfiltered data locally. They are ignored by Git.
-- `processed/final/workouts.json.gz` is the complete outdoor-workout join,
-  containing **117,902 workouts**, tracked through Git LFS.
-- `processed/final/workouts.json.build.json` records counts and checksums.
+- `processed/final/planned-workouts.json.gz` contains **117,902 matched outdoor
+  workouts** in the current summary schema, tracked through Git LFS.
+- Its adjacent `planned-workouts.json.build.json` records counts, units,
+  filtering, and checksums of the original raw inputs and output.
 
-Run `git lfs pull` after cloning to download the tracked joined archive.
-Read its strict JSON Lines format one object at a time:
+Run `git lfs pull` after cloning to download the tracked archive. Read one
+strict JSON Lines object at a time:
 
 ```python
 import gzip
 import json
 
-path = "training-data/model-training/processed/final/workouts.json.gz"
+path = "training-data/model-training/processed/final/planned-workouts.json.gz"
 with gzip.open(path, "rt", encoding="utf-8") as source:
     for line in source:
         workout = json.loads(line)
-        heart_rate = workout["heart_rate"]
-        distance = workout["distance"]
+        heart_rate = workout["average_heart_rate_bpm"]
+        distance = workout["distance_miles"]
+        pace = workout["pace_min_per_mile"]
 ```
 
-Each flat object merges HR and Meta records matched by workout ID and checked
-for matching user IDs. Meta values overwrite overlapping HR fields. The HR
-timestamp array is `hr_timestamp`; the Meta array is `workout_timestamp`.
-Coordinates and sensor arrays are top-level fields. `calories`, `hydration`,
-and `weather` are removed. Further cleaning and external temperature/humidity
-enrichment remain separate steps.
+The integrated processor filters outdoor runs, joins HR and Meta by workout ID,
+checks user IDs, and summarizes sensor arrays. The tracked summary now includes
+ERA5 temperature and humidity for all 117,902 workouts. Fresh raw builds leave
+weather null until local enrichment. Invalid measurements remain null.
 
-Separate processed HR/Meta archives and the superseded reduced `running`
-artifacts have been removed to save storage. Rebuild inputs are temporary local
-intermediates; see [processed data notes](training-data/model-training/processed/README.md)
-and [raw source notes](training-data/model-training/raw/README.md).
+Rebuild to a new filename without modifying the existing archive:
+
+```console
+python scripts/endomondo_process_dataset.py --summary-only --output training-data/model-training/processed/final/rebuilt-workouts.json.gz
+```
+
+See [processed data notes](training-data/model-training/processed/README.md) for
+source counts and schema details, [raw source notes](training-data/model-training/raw/README.md)
+for original datasets, and [test instructions](tests/README.md) for weather
+and stratified splitting commands. Legacy validators target older schemas;
+they do not validate the current summary schema.
+
+## Complete processing locally
+
+From the repository root, run the summary stage with Python 3.10+:
+
+```powershell
+python -u scripts/endomondo_process_dataset.py
+```
+
+This filters outdoor runs from both raw gzip archives, joins by workout ID,
+creates the summary, and **pauses without making network requests**. A verified
+existing summary is reused. Raw inputs and existing datasets are preserved.
+
+Weather retrieval uses only direct Google ARCO-ERA5 cloud extraction. With
+Python 3.11+, install the optional decoder and explicitly run one download:
+
+```powershell
+python -m pip install -r tests/tooling/requirements-cloud-benchmark.txt
+python -u scripts/endomondo_process_dataset.py --cloud-step
+```
+
+Each step downloads one temperature or dew-point field, extracts needed scalar
+values, releases the global array, and pauses. Rerun only when ready to continue.
+The compact resumable cache is `processed/era5-cache/cloud-scalars.sqlite` under
+`training-data/model-training/`. Use `--era5-cache PATH` to relocate it and
+`--weather-input PATH` with `--cloud-step` to select another verified summary.
+The cache is bound to the source checksum and store. Transient failures use
+exponential backoff and respect `Retry-After`; failed steps do not advance progress.
+No token or CDS account is required by this cloud mode. The retired Open-Meteo
+and ECMWF CDS download clients and their command-line options were removed.
+Existing local legacy caches are preserved, but are no longer read by the script.
+
+The current summary contains 117,902 workouts requiring 28,255 unique UTC hours
+and 56,510 field objects. Retrieval currently accumulates scalar values only;
+publication is a separate local step, not performed by `--cloud-step`:
+
+```powershell
+python -u scripts/endomondo_process_dataset.py --merge-cloud-weather
+```
+
+This fills missing temperature/humidity in the existing summary and updates
+its build manifest. It verifies the original source checksum against the cache,
+rejects incomplete downloads or missing workout scalars, converts Kelvin to
+Celsius, and derives humidity using the Magnus equation. Workouts are matched
+by their rounded UTC start hour and nearest grid coordinates. IDs, row order,
+non-weather fields, and existing non-null weather values are preserved.
+To retain the original summary, specify `--weather-input SOURCE --output NEW`.
+The cache remains bound to the pre-merge source checksum for provenance;
+do not rerun extraction or merge against the already enriched source.
+The tracked dataset has completed this merge, with no missing weather values.
+Existing non-weather data remains unchanged. Measured average
+heart rate is retrospective and cannot be assumed known before a planned run.
+
+For an already enriched archive, split without downloading:
+
+```powershell
+python -u scripts/endomondo_process_dataset.py --split-input PATH --test-size 23580
+```
+
+Default outputs are `processed/final/training-workouts.json.gz` and
+`testing/testing-workouts.json.gz` under `training-data/model-training/`.
+Missing weather prevents splitting unless explicitly allowed with
+`--allow-missing-weather`. Keep the unsplit pool out of model training to avoid
+including testing workouts. Run `--help` for path overrides.
 
 ## Validation and tests
 
-Validate joined identities, counts, checksum, and gzip integrity:
+### Direct cloud ERA5 benchmark
 
-```console
-python tests/validate_joined_workouts.py training-data/model-training/processed/final/workouts.json.gz
+For download-by-download processing with minimal retained storage, run:
+
+```powershell
+python -u scripts/endomondo_process_dataset.py --cloud-step
 ```
 
-For gzip integrity and extracted-byte counts alone:
+To pause at a cumulative checkpoint instead, use
+`--cloud-step --cloud-until 1000`, then `--cloud-until 2000` after confirming
+continuation. Each invocation processes at most 1,000 new fields, commits after
+every field, and exits at the checkpoint. Omitting `--cloud-until` retains the
+single-field behavior. Progress prints every 25 fields.
 
-```console
-python tests/validate_gzip_extraction.py training-data/model-training/processed/final/workouts.json.gz --expected-records 117902
+Install the cloud benchmark dependencies below first (Python 3.11+).
+Each invocation downloads **exactly one weather field**, extracts all required
+workout grid points for that hour, commits scalar Kelvin values and object
+checksums to `processed/era5-cache/cloud-scalars.sqlite`, and exits with a
+`PAUSED` message. No global weather chunks are saved to disk. Temperature and
+dew point are separate downloads; both are needed to derive relative humidity.
+There are 56,510 field objects for the current pool's 28,255 hours. Rerun the
+same command only when ready for the next download. A failed extraction does
+not advance progress, and a cache bound to another source is rejected.
+Small coordinate/metadata objects are checked on the first successful step.
+The summary remains unchanged during retrieval; this mode accumulates the
+compact scalar cache for subsequent enrichment rather than publishing a
+partially filled training dataset. Interactive pauses add to the estimated
+uninterrupted retrieval time. Downloads remain paused between explicit steps.
+
+Before changing weather providers, a bounded experiment can read Google's
+[ARCO-ERA5 public store](https://github.com/google-research/arco-era5) directly,
+avoiding CDS extraction queues. This experiment never modifies the datasets
+or changes the default pipeline. It requires Python 3.11+:
+
+```powershell
+python -m pip install -r tests/tooling/requirements-cloud-benchmark.txt
+python -u tests/benchmark_cloud_era5.py --samples 32
 ```
+
+The script verifies real coordinate orientation, dimensions, Kelvin units,
+and the time epoch, then selects workouts across year/geographic-tile groups.
+It uses four download workers, retries rate limits with exponential backoff,
+and reports elapsed time, transferred field bytes, and missing values.
+Chunks and the local report are cached under `processed/era5-cache/cloud-benchmark/`.
+Reruns with cached chunks measure warm-cache performance and must not be used
+to estimate fresh-download time. Byte counts exclude HTTP/metadata overhead.
+
+The [recorded cold benchmark](tests/benchmarks/cloud-era5.json) on 2026-11-29
+matched all 32 samples in 7.25 seconds, transferring 150,465,495 bytes
+(143.5 MiB). The full pool requires 28,255 unique hours. Linear extrapolation
+suggests about 1.8 hours and 124 GiB transferred, with substantial uncertainty
+from the small sample, bandwidth, and server load. Each field chunk contains
+the entire globe for one hour, so transfer is much larger than the final
+workout table. A comparison with one existing CDS point differed by less than
+0.001 Celsius and 0.003 humidity percentage points; this is a spot check,
+not validation of every workout. Direct cloud ERA5 is therefore the preferred
+next implementation candidate; the full cloud enrichment is not yet wired
+into the production pipeline.
 
 Run fixture tests without downloading or modifying real datasets:
 

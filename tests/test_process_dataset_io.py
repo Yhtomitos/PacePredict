@@ -1,5 +1,6 @@
 """Check parsing, publication, and CLI behavior of the standalone processor."""
 
+import ast
 import gzip
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import patch
 from scripts.endomondo_process_dataset import (
     joined_record,
     main,
+    parse_source_record,
     publish_file,
     records,
 )
@@ -31,6 +33,27 @@ class ProcessorIOTests(unittest.TestCase):
                     stream.write(text + "\n")
                 with self.assertRaises(ValueError):
                     list(records(source))
+
+    def test_fast_parser_preserves_python_literal_semantics(self):
+        examples = [
+            {
+                "label": "True None 'quoted' \\",
+                "values": [None, True, False, 1.2],
+            },
+            {
+                "unicode": "café\nline",
+                "double": 'say "hello"',
+                "tuple": (1, 2),
+            },
+            {"heart_rate": list(range(100)), "sport": "run"},
+        ]
+        for value in examples:
+            with self.subTest(value=value):
+                self.assertEqual(parse_source_record(repr(value)), value)
+                self.assertEqual(
+                    parse_source_record(repr(value)),
+                    ast.literal_eval(repr(value)),
+                )
 
     def test_record_size_is_bounded(self):
         source = self.root / "raw.gzip"
@@ -66,7 +89,7 @@ class ProcessorIOTests(unittest.TestCase):
         self.assertEqual(hr["calories"], 1)
 
     def test_cli_routes_raw_defaults(self):
-        with patch("sys.argv", ["processor"]):
+        with patch("sys.argv", ["processor", "--summary-only"]):
             with patch(
                 "scripts.endomondo_process_dataset.build_from_raw"
             ) as build:

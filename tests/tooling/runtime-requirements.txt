@@ -1,2 +1,2 @@
-# Runtime code currently uses only the Python standard library.
-# Add pinned third-party runtime dependencies here when introduced.
+# Base processing uses the standard library.
+# Cloud extraction optionally uses requirements-cloud-benchmark.txt.

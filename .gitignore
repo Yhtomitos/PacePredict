@@ -20,3 +20,8 @@ __pycache__/
 
 # Persistent Open-Meteo responses and SQLite sidecars stay local.
 /training-data/model-training/processed/weather-cache.sqlite*
+
+# Regenerable ERA5 regional downloads, plans, and manifests stay local.
+/training-data/model-training/processed/era5-cache/
+# CDS credentials must never enter version control.
+.cdsapirc

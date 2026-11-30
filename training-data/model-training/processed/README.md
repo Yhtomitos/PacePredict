@@ -2,58 +2,31 @@
 
 ## Retained dataset
 
-`final/workouts.json.gz` is the single retained processed dataset. It contains
-**117,902 matched outdoor workouts** in flattened schema version 2.
-The current gzip archive is 1,155,506,001 bytes; its manifest records the new
-checksum and the previous nested archive's checksum for migration provenance.
-`final/workouts.json.build.json` is its build manifest, not another dataset.
+`final/planned-workouts.json.gz` contains **117,902 matched outdoor workouts**
+in schema version 3. It was rebuilt from the original gzip archives using the
+integrated processor. All rows were compared with the previous summary and
+match exactly. The current compressed archive is 7,394,806 bytes.
+`final/planned-workouts.json.build.json` records source/output checksums,
+counts, filtering, units, and missing-value policy.
 
-Each decompressed line is a flat JSON object. Abbreviated illustrative schema:
+The raw archives contain 253,020 HR and 962,190 Meta records. Filtering selects
+117,902 HR and 347,558 Meta outdoor runs (`sport == "run"`). All selected HR
+workouts match; 229,656 Meta-only runs are excluded by the inner join.
+Treadmill runs are excluded. Original raw archives remain unchanged.
 
-```json
-{"workout_id": 123, "user_id": 456, "id": 123, "userId": 456, "sport": "run", "heart_rate": [120, 130], "hr_timestamp": [1400000000, 1400000010], "workout_timestamp": ["2014-05-13T16:53:20Z"], "distance": 5.0, "duration": 1800.0, "ascent": 30.0, "descent": 25.0}
-```
+Each decompressed JSON line contains `workout_id`, `user_id`, `started_at_utc`,
+`distance_miles`, `latitude`, `longitude`, `elevation_gain_m`,
+`elevation_loss_m`, `average_heart_rate_bpm`, `temperature_c`,
+`relative_humidity_pct`, and target `pace_min_per_mile`.
+Coordinates are the first valid paired coordinates; heart rate is time-weighted.
+Invalid/missing measurements remain null. Temperature and humidity are still
+null pending enrichment. This rebuild did not create training/test partitions.
+The unsplit dataset is a source pool; use only the training partition after
+splitting for model fitting.
 
-The source dictionaries are merged at the top level, with Meta values taking
-precedence for shared names. Both timestamp arrays are preserved without format
-conversion: Meta `timestamp` becomes `workout_timestamp`, and HR `timestamp`
-becomes `hr_timestamp`. No `hr`/`meta` containers or generic `timestamp` remain.
-The source `id`/`userId` fields and existing `workout_id`/`user_id` aliases are
-retained and checked for agreement. `calories`, `hydration`, and `weather` are
-removed from the processed records. Heart rate, coordinates, altitude, optional
-speed, distance, duration, ascent/descent, and other retained fields stay intact.
-Original raw archives still preserve all source fields and conflicting values.
-
-Rows follow Meta source order. The inner join requires matching workout and
-user IDs and outdoor running (`sport == "run"`); duplicate IDs or inconsistent
-matches stop publication. All 117,902 HR workouts matched. The 229,656 Meta-only
-workouts are excluded and counted in the manifest. Original raw Meta data still
-preserves those records.
-
-No additional cleaning for pace, duration, elevation, or heart rate was applied.
-The archive includes the 63 records previously excluded from reduced features
-for invalid distance/duration. There are no inferred effort labels or external
-weather values. Treat this as source material for cleaning and clustering,
-not as a training-ready feature matrix.
-
-Independent validation confirmed unique matched IDs, complete heart-rate
-arrays, consistent identifier aliases, reconciled counts, checksum, and gzip
-integrity. Validate it again with:
-
-```console
-python tests/validate_joined_workouts.py training-data/model-training/processed/final/workouts.json.gz
-```
-
-## Removed redundant artifacts
-
-The separate `endomondoHR.json.gz` and `endomondoMeta.json.gz` outdoor archives
-were temporary inputs for the join. The older `final/running.json.gz`, its build
-report, and its local provenance archive were superseded by the complete join.
-Removing these five files reclaimed 1,506,284,738 bytes (about 1.40 GiB) from the
-working folder. Original raw archives and the joined archive are retained.
-
-Historical Git/LFS objects are separate from working files; this cleanup does
-not purge repository history or remote LFS storage.
+Superseded filtered source archives, the version-2 joined archive, and the older
+reduced dataset are no longer retained in the working folder. Git/LFS history
+and remote objects are separate from working-file cleanup.
 
 ## Rebuilding the current modeling schema
 
@@ -61,7 +34,7 @@ The single processor reads both original gzip archives, filters outdoor runs,
 joins by workout ID, checks user IDs, and writes schema-version-3 summaries:
 
 ```console
-python -m scripts.endomondo_process_dataset
+python -m scripts.endomondo_process_dataset --summary-only
 ```
 
 It defaults to the original archives in `../raw/` and a new
@@ -72,9 +45,10 @@ no decompressed sources or intermediate datasets are retained.
 
 The summary contains IDs, UTC start time, distance in miles, start coordinates,
 elevation gain/loss in metres, time-weighted average heart rate, temperature,
-humidity, and average pace in minutes per mile. Weather awaits enrichment;
-invalid measurements remain null. Measured heart rate is retrospective.
-The retained version-2 archive described above is unchanged by this code update.
+humidity, and average pace in minutes per mile. The tracked summary includes
+temperature and humidity for all 117,902 workouts; fresh raw builds require
+enrichment. Invalid measurements remain null. Heart rate is retrospective.
+The rebuilt archive uses this schema; the former version-2 join was removed.
 
 Optional migration from a previously joined version-1 or version-2 archive:
 
@@ -89,25 +63,31 @@ The former separate filter, combine, join, and flatten scripts were removed.
 
 ## Fill temperature and humidity
 
-Run from the repository root:
+Run from the repository root with Python 3.11+:
 
 ```console
-python scripts/endomondo_process_dataset.py --weather-input training-data/model-training/processed/final/planned-workouts.json.gz --output training-data/model-training/processed/final/weather-workouts.json.gz
+python -m pip install -r tests/tooling/requirements-cloud-benchmark.txt
+python -u scripts/endomondo_process_dataset.py --cloud-step
 ```
 
-This writes a separate schema-version-3 archive and manifest, filling missing
-weather using Open-Meteo ERA5 conditions at the nearest UTC start hour. Source
-rows, non-weather fields, and existing weather values are preserved. Workouts
-without valid coordinates/time or available weather retain nulls; the manifest
-reports missing counts and partial status. These are start-condition estimates,
-not workout-period averages. No weather download occurs during raw processing
-unless this separate enrichment command is invoked.
+Only direct Google ARCO-ERA5 extraction is supported. Each explicit invocation
+downloads one field, saves only workout scalars and source provenance in the
+ignored `processed/era5-cache/cloud-scalars.sqlite`, and pauses. Downloaded
+global arrays are released from memory. The source summary stays unchanged.
+Temperature and dew point require separate steps; both are needed to derive
+humidity. This mode accumulates the compact cache rather than publishing a
+partially filled dataset. The default command prepares/reuses the summary and
+pauses without network access. See the
+[local processing guide](../../../README.md#complete-processing-locally).
 
-The persistent local `processed/weather-cache.sqlite` stores successful
-responses and provenance. A default 1,000-attempt run budget prevents an
-unbounded download; an interrupted/budget-limited run can resume by rerunning
-the same command with the same cache. See [weather instructions](../../../tests/README.md#weather-enrichment)
-for limits, retry behavior, attribution, and cache handling.
+After all fields have been extracted, `--merge-cloud-weather` fills missing
+weather in the summary and updates its manifest without downloading. The
+tracked summary has completed this merge. Its manifest records the original
+source checksum, matching method, units, field counts, and aggregate digest of
+source object checksums. The local cache retains the original source binding.
+
+Deprecated provider clients were removed. Existing legacy download files and
+caches are retained locally but are not used by the processor.
 
 The upstream [FitRec dataset page](https://cseweb.ucsd.edu/~jmcauley/datasets/fitrec.html)
 describes academic-use and redistribution restrictions.
