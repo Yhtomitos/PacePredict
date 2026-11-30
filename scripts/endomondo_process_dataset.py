@@ -581,9 +581,11 @@ def era5_humidity(
 
 STRATUM_BOUNDS = {
     "distance_miles": (3.0, 6.0, 13.0, 26.0),
-    "elevation_change_m": (50.0, 200.0, 500.0, 1000.0),
-    "temperature_c": (0.0, 10.0, 20.0, 30.0),
+    "elevation_gain_m": (50.0, 200.0, 500.0, 1000.0),
+    "elevation_loss_m": (50.0, 200.0, 500.0, 1000.0),
     "relative_humidity_pct": (40.0, 60.0, 80.0),
+    "temperature_c": (0.0, 10.0, 20.0, 30.0),
+    "average_heart_rate_bpm": (120.0, 140.0, 160.0, 180.0),
 }
 
 
@@ -747,21 +749,23 @@ def merge_cloud_weather(
 def workout_stratum(row: dict[str, Any]) -> tuple[int, ...]:
     """Assign joint context bins, using -1 for missing or invalid values.
 
-    Input: Summary row; elevation means ascent plus descent in metres.
-    Output: Distance/elevation/temperature/humidity bin indices.
+    Input: Summary row; ascent and descent are independent features in metres.
+    Output: Distance/gain/loss/humidity/temperature/heart-rate bin indices.
     """
-    gain = numeric(row.get("elevation_gain_m"), 0)
-    loss = numeric(row.get("elevation_loss_m"), 0)
     values = {
         "distance_miles": numeric(row.get("distance_miles"), 0),
-        "elevation_change_m": gain + loss
-        if gain is not None and loss is not None
-        else None,
+        "elevation_gain_m": numeric(row.get("elevation_gain_m"), 0),
+        "elevation_loss_m": numeric(row.get("elevation_loss_m"), 0),
         "temperature_c": numeric(row.get("temperature_c")),
         "relative_humidity_pct": numeric(row.get("relative_humidity_pct"), 0),
+        "average_heart_rate_bpm": numeric(
+            row.get("average_heart_rate_bpm"), 0
+        ),
     }
     if values["distance_miles"] == 0:
         values["distance_miles"] = None
+    if values["average_heart_rate_bpm"] == 0:
+        values["average_heart_rate_bpm"] = None
     humidity = values["relative_humidity_pct"]
     if humidity is not None and humidity > 100:
         values["relative_humidity_pct"] = None
@@ -873,7 +877,11 @@ def split_dataset(
             raise ValueError("Duplicate workout ID")
         seen.add(workout_id)
         key = workout_stratum(row)
-        if not allow_missing_weather and -1 in key[2:]:
+        bins = dict(zip(STRATUM_BOUNDS, key, strict=True))
+        if not allow_missing_weather and -1 in (
+            bins["temperature_c"],
+            bins["relative_humidity_pct"],
+        ):
             raise ValueError(
                 "Weather missing; enrich first or explicitly allow "
                 "missing-weather strata"
@@ -905,8 +913,11 @@ def split_dataset(
             "seeded hash sampling"
         ),
         "bounds": STRATUM_BOUNDS,
+        "feature_order": list(STRATUM_BOUNDS),
         "bins": "Lower-inclusive; -1 denotes missing/invalid",
-        "elevation_definition": "elevation_gain_m + elevation_loss_m",
+        "elevation_definition": "Independent ascent and descent in metres",
+        "heart_rate_definition": "Measured average_heart_rate_bpm; "
+        "fixed sampling bins, not personalized effort zones",
         "allow_missing_weather": allow_missing_weather,
         "strata": [
             {

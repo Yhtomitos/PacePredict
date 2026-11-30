@@ -67,10 +67,37 @@ class StratifiedSplitTests(unittest.TestCase):
             "elevation_loss_m": 100,
             "temperature_c": 20,
             "relative_humidity_pct": 80,
+            "average_heart_rate_bpm": 160,
         }
-        self.assertEqual(workout_stratum(row), (1, 2, 3, 3))
+        self.assertEqual(workout_stratum(row), (1, 1, 1, 3, 3, 3))
         row.update(temperature_c=None, relative_humidity_pct=101)
-        self.assertEqual(workout_stratum(row)[2:], (-1, -1))
+        self.assertEqual(workout_stratum(row)[3:5], (-1, -1))
+
+    def test_elevation_directions_and_heart_rate_form_separate_strata(self):
+        uphill = {
+            **self.rows[0],
+            "elevation_gain_m": 250,
+            "elevation_loss_m": 20,
+            "average_heart_rate_bpm": 130,
+        }
+        downhill = {**uphill, "elevation_gain_m": 20, "elevation_loss_m": 250}
+        self.assertNotEqual(workout_stratum(uphill), workout_stratum(downhill))
+        self.assertNotEqual(
+            workout_stratum(uphill),
+            workout_stratum({**uphill, "average_heart_rate_bpm": 170}),
+        )
+
+    def test_missing_heart_rate_or_elevation_keeps_rows_without_weather_error(
+        self,
+    ):
+        self.rows[0].update(average_heart_rate_bpm=None, elevation_loss_m=None)
+        self.write_source()
+        split_dataset(self.source, self.training, self.testing, test_size=4)
+        self.assertEqual(
+            len(self.read(self.training)) + len(self.read(self.testing)), 11
+        )
+        self.assertEqual(workout_stratum(self.rows[0])[2], -1)
+        self.assertEqual(workout_stratum(self.rows[0])[5], -1)
 
     def test_largest_remainders_exact_and_bounded(self):
         groups: dict[tuple[int, ...], list[int]] = {
