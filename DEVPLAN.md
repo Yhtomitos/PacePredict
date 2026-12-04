@@ -1,3 +1,17 @@
+# GMM and decision-tree comparison
+
+Branch: `feature/gmm-tree-comparison`.
+
+- Compare context-only tree, GMM-probability-only tree, and context-plus-GMM
+  tree against a freshly selected KNN control.
+- Reuse KNN feature filtering, fixed 2?60 min/mile bounds, median imputation,
+  scaling, and missing flags. Use identical internal 80/20 split, seed 42.
+- Fit preprocessing and GMM only on internal fitting rows for selection.
+  Choose all settings by validation MAE, refit all training rows, then freeze.
+- Evaluate on the same allocated testing rows. Record that this holdout has
+  already been inspected and runners can overlap.
+- Add isolation/routing tests and publish reproducible settings and results.
+
 # KNN pace regression development
 
 Use scikit-learn on `feature/knn-pace-regression`. The Gaussian-mixture/tree

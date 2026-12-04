@@ -18,7 +18,8 @@ Internal validation is optional and is not invoked by `train`. To reproduce
 selection, inspect its report and pass the selected k explicitly to `train`.
 The existing fitted artifacts and recorded scores are unchanged by this refactor.
 
-Gaussian mixture features and tree regression remain deferred.
+The separate [GMM/tree comparison](gmm-tree-comparison.md) now evaluates
+three tree schemes against the same KNN baseline.
 
 ## Inputs and inference contract
 
