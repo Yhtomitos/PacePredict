@@ -1,0 +1,365 @@
+{
+  "versions": {
+    "python": "3.12.9",
+    "sklearn": "1.7.2",
+    "numpy": "2.5.5",
+    "joblib": "1.5.3"
+  },
+  "gmm_convergence": {
+    "gmm_tree": true,
+    "context_gmm_tree": true
+  },
+  "training": {
+    "source_records": 94322,
+    "excluded_target": 365,
+    "excluded_distance": 0,
+    "used_records": 93957,
+    "source_sha256": "9a259f50003b211d457f7282f23cf2dc85e6620354c6541a33ec55e902234ba1",
+    "pace_bounds_inclusive": [
+      2,
+      60
+    ],
+    "missing_predictors": {
+      "distance_miles": 0,
+      "elevation_gain_m": 214,
+      "elevation_loss_m": 216,
+      "average_heart_rate_bpm": 18927,
+      "temperature_c": 0,
+      "relative_humidity_pct": 0
+    }
+  },
+  "testing": {
+    "source_records": 23580,
+    "excluded_target": 83,
+    "excluded_distance": 0,
+    "used_records": 23497,
+    "source_sha256": "f9bcb51b4c137a6d4b4c680dddf69f064641f29da9fc7c795bd10679bce273de",
+    "pace_bounds_inclusive": [
+      2,
+      60
+    ],
+    "missing_predictors": {
+      "distance_miles": 0,
+      "elevation_gain_m": 48,
+      "elevation_loss_m": 48,
+      "average_heart_rate_bpm": 4726,
+      "temperature_c": 0,
+      "relative_humidity_pct": 0
+    }
+  },
+  "validation": {
+    "seed": 42,
+    "fitting_records": 75165,
+    "validation_records": 18792,
+    "candidates": {
+      "knn": [
+        {
+          "neighbors": 5,
+          "mae_min_per_mile": 1.3747379696822606,
+          "rmse_min_per_mile": 2.3066285292844952
+        },
+        {
+          "neighbors": 15,
+          "mae_min_per_mile": 1.3034170725630205,
+          "rmse_min_per_mile": 2.232705319095734
+        },
+        {
+          "neighbors": 25,
+          "mae_min_per_mile": 1.2929493504180898,
+          "rmse_min_per_mile": 2.229798515959471
+        },
+        {
+          "neighbors": 50,
+          "mae_min_per_mile": 1.289849324507165,
+          "rmse_min_per_mile": 2.2400886043253982
+        }
+      ],
+      "context_tree": [
+        {
+          "components": 0,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.4362674857500102,
+          "rmse_min_per_mile": 2.3688786472586836
+        },
+        {
+          "components": 0,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3919002317900313,
+          "rmse_min_per_mile": 2.312654636981716
+        },
+        {
+          "components": 0,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3933421089214162,
+          "rmse_min_per_mile": 2.3117288382510126
+        },
+        {
+          "components": 0,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.4062154431443832,
+          "rmse_min_per_mile": 2.3636381641310558
+        }
+      ],
+      "gmm_tree": [
+        {
+          "components": 2,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.5445197841927132,
+          "rmse_min_per_mile": 2.58384043558497
+        },
+        {
+          "components": 2,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.546902052417626,
+          "rmse_min_per_mile": 2.5891783514543834
+        },
+        {
+          "components": 2,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.5819746322256516,
+          "rmse_min_per_mile": 2.615415319687271
+        },
+        {
+          "components": 2,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.554669511554078,
+          "rmse_min_per_mile": 2.590528838073913
+        },
+        {
+          "components": 4,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.542238318767789,
+          "rmse_min_per_mile": 2.581128836841161
+        },
+        {
+          "components": 4,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.5343986965125105,
+          "rmse_min_per_mile": 2.5721880523118466
+        },
+        {
+          "components": 4,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.5263886074418187,
+          "rmse_min_per_mile": 2.539279546439327
+        },
+        {
+          "components": 4,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.5254085051037092,
+          "rmse_min_per_mile": 2.5414218495631986
+        },
+        {
+          "components": 8,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.5310315910708137,
+          "rmse_min_per_mile": 2.572571186596651
+        },
+        {
+          "components": 8,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.528241093902735,
+          "rmse_min_per_mile": 2.5714347337794106
+        },
+        {
+          "components": 8,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.5454908332030748,
+          "rmse_min_per_mile": 2.5670647021729427
+        },
+        {
+          "components": 8,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.5285819936126996,
+          "rmse_min_per_mile": 2.5544283737335225
+        }
+      ],
+      "context_gmm_tree": [
+        {
+          "components": 2,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.4330573215482143,
+          "rmse_min_per_mile": 2.3669761861171077
+        },
+        {
+          "components": 2,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3926058616536257,
+          "rmse_min_per_mile": 2.314068951212148
+        },
+        {
+          "components": 2,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3910018326170674,
+          "rmse_min_per_mile": 2.3105673475438118
+        },
+        {
+          "components": 2,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.4035792455879066,
+          "rmse_min_per_mile": 2.3618808840904735
+        },
+        {
+          "components": 4,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.4365304696783139,
+          "rmse_min_per_mile": 2.370759428599925
+        },
+        {
+          "components": 4,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3990592423244659,
+          "rmse_min_per_mile": 2.323814752599585
+        },
+        {
+          "components": 4,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3948174278528502,
+          "rmse_min_per_mile": 2.3164782783661644
+        },
+        {
+          "components": 4,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.404540819588513,
+          "rmse_min_per_mile": 2.362983483575598
+        },
+        {
+          "components": 8,
+          "max_depth": 6,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.4358494230804864,
+          "rmse_min_per_mile": 2.3697840701990645
+        },
+        {
+          "components": 8,
+          "max_depth": 10,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.3952397334115287,
+          "rmse_min_per_mile": 2.309056281221693
+        },
+        {
+          "components": 8,
+          "max_depth": null,
+          "min_samples_leaf": 50,
+          "mae_min_per_mile": 1.4003983955046262,
+          "rmse_min_per_mile": 2.3130291255156092
+        },
+        {
+          "components": 8,
+          "max_depth": null,
+          "min_samples_leaf": 200,
+          "mae_min_per_mile": 1.4058154744953608,
+          "rmse_min_per_mile": 2.363090494883351
+        }
+      ]
+    },
+    "selected": {
+      "knn": {
+        "neighbors": 50,
+        "mae_min_per_mile": 1.289849324507165,
+        "rmse_min_per_mile": 2.2400886043253982
+      },
+      "context_tree": {
+        "components": 0,
+        "max_depth": 10,
+        "min_samples_leaf": 50,
+        "mae_min_per_mile": 1.3919002317900313,
+        "rmse_min_per_mile": 2.312654636981716
+      },
+      "gmm_tree": {
+        "components": 4,
+        "max_depth": null,
+        "min_samples_leaf": 200,
+        "mae_min_per_mile": 1.5254085051037092,
+        "rmse_min_per_mile": 2.5414218495631986
+      },
+      "context_gmm_tree": {
+        "components": 2,
+        "max_depth": null,
+        "min_samples_leaf": 50,
+        "mae_min_per_mile": 1.3910018326170674,
+        "rmse_min_per_mile": 2.3105673475438118
+      }
+    }
+  },
+  "testing_metrics": {
+    "knn": {
+      "mae_min_per_mile": 1.297756462209118,
+      "rmse_min_per_mile": 2.3410745644286606
+    },
+    "context_tree": {
+      "mae_min_per_mile": 1.4127494157923515,
+      "rmse_min_per_mile": 2.424293861596713
+    },
+    "gmm_tree": {
+      "mae_min_per_mile": 1.541637785227394,
+      "rmse_min_per_mile": 2.635640734013749
+    },
+    "context_gmm_tree": {
+      "mae_min_per_mile": 1.4195907506401013,
+      "rmse_min_per_mile": 2.4174055772760257
+    }
+  },
+  "model_sha256": {
+    "knn": "b0c1772decb78594a879744943bd8f75bd87db0bdaabfd92829d434f32457c35",
+    "context_tree": "ec3dc950e8cdb3173673f627a183227b33cdd9c1e078ff52502af8e583bf8624",
+    "gmm_tree": "fe2625aa84b314ad39dc2a1ef7e16d77f21694de72c1d8a959bc80c5ad027d96",
+    "context_gmm_tree": "cab1e612692357c8ad7a8a5956a7c7e459391ab67248b63ea2b2b23caeded4c8"
+  },
+  "training_median_baseline": {
+    "mae_min_per_mile": 1.5566943838436793,
+    "rmse_min_per_mile": 2.7779949369152277
+  },
+  "protocol": {
+    "features": [
+      "distance_miles",
+      "elevation_gain_m",
+      "elevation_loss_m",
+      "average_heart_rate_bpm",
+      "temperature_c",
+      "relative_humidity_pct"
+    ],
+    "label_bounds": [
+      2,
+      60
+    ],
+    "preprocessing": "Training-only abs(skew)>1 powers then scaling",
+    "gmm_inputs": "Six scaled continuous features; no missing flags",
+    "gmm_covariance": "diag",
+    "gmm_n_init": 2,
+    "gmm_reg_covar": 1e-05,
+    "no_workout_overlap": true,
+    "test_used_for_tuning": false,
+    "limitation": "Inspected workout holdout; runners overlap"
+  },
+  "power_columns_full_training": [
+    "distance_miles",
+    "elevation_gain_m",
+    "elevation_loss_m",
+    "relative_humidity_pct"
+  ]
+}
