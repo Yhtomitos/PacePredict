@@ -14,8 +14,11 @@ from typing import Any
 import joblib
 import numpy as np
 import sklearn
+from scipy.stats import skew
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.mixture import GaussianMixture
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import PowerTransformer
 from sklearn.tree import DecisionTreeRegressor
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +40,39 @@ from scripts.models.knn_pace_model import (  # noqa: E402
     make_pipeline,
     regression_metrics,
 )
+
+
+class SkewPowerTransformer(TransformerMixin, BaseEstimator):
+    """Fit powers only to columns with absolute training skew above one."""
+
+    def fit(self, x, y=None):
+        """Select skewed columns and estimate powers from fitting rows only."""
+        self.skewness_ = skew(x, axis=0)
+        self.columns_ = np.flatnonzero(np.abs(self.skewness_) > 1)
+        self.power_ = None
+        if len(self.columns_):
+            self.power_ = PowerTransformer(standardize=False).fit(
+                x[:, self.columns_]
+            )
+        return self
+
+    def transform(self, x):
+        """Apply frozen powers without updating the selected columns."""
+        result = np.array(x, copy=True)
+        if self.power_ is not None:
+            result[:, self.columns_] = self.power_.transform(
+                result[:, self.columns_]
+            )
+        return result
+
+
+def experiment_pipeline(k):
+    """Insert training-fitted selective power transformation before scaling."""
+    pipeline = make_pipeline(k)
+    numeric = pipeline.named_steps["preprocess"].transformer_list[0][1]
+    numeric.steps.insert(1, ("power", SkewPowerTransformer()))
+    return pipeline
+
 
 SCHEMES = ("context_tree", "gmm_tree", "context_gmm_tree")
 TREE_GRID = ((6, 50), (10, 50), (None, 50), (None, 200))
@@ -66,14 +102,14 @@ def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
     fit_ids, val_ids = train_test_split(
         np.arange(len(y)), test_size=0.2, random_state=seed
     )
-    preprocessing = make_pipeline(1).named_steps["preprocess"]
+    preprocessing = experiment_pipeline(1).named_steps["preprocess"]
     a = preprocessing.fit_transform(x[fit_ids])
     b = preprocessing.transform(x[val_ids])
     scores = {name: [] for name in ("knn", *SCHEMES)}
     for k in (5, 15, 25, 50):
         if k > len(fit_ids):
             continue
-        knn = make_pipeline(k).named_steps["knn"].fit(a, y[fit_ids])
+        knn = experiment_pipeline(k).named_steps["knn"].fit(a, y[fit_ids])
         scores["knn"].append(
             {
                 "neighbors": k,
@@ -127,13 +163,15 @@ def fit_selected(x, y, settings, *, seed=42):
     Input: Eligible training arrays and training-only selected settings.
     Output: Four fitted bundles sharing identical training preprocessing.
     """
-    preprocess = make_pipeline(1).named_steps["preprocess"]
+    preprocess = experiment_pipeline(1).named_steps["preprocess"]
     context = preprocess.fit_transform(x)
     models = {}
     for name, config in settings.items():
         gmm = None
         if name == "knn":
-            regressor = make_pipeline(config["neighbors"]).named_steps["knn"]
+            regressor = experiment_pipeline(config["neighbors"]).named_steps[
+                "knn"
+            ]
             design = context
         else:
             probabilities = np.empty((len(x), 0))
@@ -236,7 +274,7 @@ def compare(training: Path, testing: Path, output: Path, *, seed=42):
         "protocol": {
             "features": FEATURES,
             "label_bounds": [2, 60],
-            "preprocessing": "Shared training-only preprocessing; see guide",
+            "preprocessing": "Training-only abs(skew)>1 powers then scaling",
             "gmm_inputs": "Six scaled continuous features; no missing flags",
             "gmm_covariance": "diag",
             "gmm_n_init": 2,
@@ -267,7 +305,7 @@ def main():
         / "training-data/model-training/testing/testing-workouts.json.gz",
     )
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "artifacts/gmm-tree-comparison"
+        "--output", type=Path, default=ROOT / "artifacts/gmm-tree-power"
     )
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -276,4 +314,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from scripts.models.gmm_tree_model import main as run
+
+    run()

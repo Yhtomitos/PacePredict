@@ -1,6 +1,6 @@
 # Selective power transformation experiment
 
-Run `python -u scripts/models/compare_gmm_tree_power.py` from the repository root.
+Run `python -u scripts/models/gmm_tree_model.py` from the repository root.
 Output is preserved separately in `artifacts/gmm-tree-power`.
 
 This repeats the existing four-model comparison, seed 42 and candidate grids.
