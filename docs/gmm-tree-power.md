@@ -28,3 +28,7 @@ improve on the context-only tree. KNN remained strongest. Full-training power
 columns: distance_miles, elevation_gain_m, elevation_loss_m, relative_humidity_pct.
 
 Full candidate scores and provenance: [results](gmm-tree-power-results.json).
+
+Code is separated into `gmm_tree_data_validation.py` (shared KNN filtering
+and selective power preprocessing), `gmm_tree_internal_validation.py`
+(training-only selection), and `gmm_tree_model.py` (fitting/prediction).

@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from scripts.models.gmm_tree_model import SkewPowerTransformer
+from scripts.models.gmm_tree_data_validation import SkewPowerTransformer
 
 
 class PowerTests(unittest.TestCase):
