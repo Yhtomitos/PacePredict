@@ -1,0 +1,30 @@
+# Selective power transformation experiment
+
+Run `python -u scripts/models/compare_gmm_tree_power.py` from the repository root.
+Output is preserved separately in `artifacts/gmm-tree-power`.
+
+This repeats the existing four-model comparison, seed 42 and candidate grids.
+After training-only median imputation, columns with absolute skewness above 1
+receive Yeo-Johnson powers (`standardize=False`), followed by standard scaling.
+Missing indicators remain unchanged. Selection uses internal fitting rows only;
+all preprocessing is refitted on allocated training rows before frozen testing.
+All four models receive the same preprocessing. Labels and data filters are
+unchanged. The previously inspected testing set provides exploratory comparison,
+not an untouched final evaluation. No test outcomes select transformations.
+
+## Results
+
+Test MAE (min/mile), standard scaling versus selective powers:
+
+| Model | Standard | Powers |
+|---|---:|---:|
+| KNN | 1.3289 | 1.2978 |
+| Context tree | 1.4128 | 1.4127 |
+| GMM-only tree | 1.5575 | 1.5416 |
+| Context + GMM tree | 1.4192 | 1.4196 |
+
+The membership-only model improved modestly, but adding GMM still did not
+improve on the context-only tree. KNN remained strongest. Full-training power
+columns: distance_miles, elevation_gain_m, elevation_loss_m, relative_humidity_pct.
+
+Full candidate scores and provenance: [results](gmm-tree-power-results.json).
