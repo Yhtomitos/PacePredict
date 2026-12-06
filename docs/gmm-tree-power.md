@@ -1,6 +1,6 @@
 # Selective power transformation experiment
 
-Run `python -u scripts/models/compare_gmm_tree_power.py` from the repository root.
+Run `python -u scripts/compare_models.py` from the repository root.
 Output is preserved separately in `artifacts/gmm-tree-power`.
 
 This repeats the existing four-model comparison, seed 42 and candidate grids.
@@ -28,3 +28,10 @@ improve on the context-only tree. KNN remained strongest. Full-training power
 columns: distance_miles, elevation_gain_m, elevation_loss_m, relative_humidity_pct.
 
 Full candidate scores and provenance: [results](gmm-tree-power-results.json).
+
+Code is separated into `gmm_tree_data_validation.py` (shared KNN filtering
+and selective power preprocessing), `gmm_tree_internal_validation.py`
+(training-only selection), and `gmm_tree_model.py` (fitting/prediction).
+
+Comparison orchestration and CLI now live in `scripts/compare_models.py`;
+model fitting and frozen prediction remain in `scripts/models/gmm_tree_model.py`.
