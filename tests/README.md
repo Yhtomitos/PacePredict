@@ -248,6 +248,6 @@ KNN scripts live in `scripts/models/`: data validation/filtering, optional
 training-only internal validation, and model fitting/prediction/evaluation.
 The KNN tests cover their shared contract and partition isolation.
 
-Run `python -m unittest tests.test_gmm_tree_comparison -v` to verify shared
+Run `python -m unittest tests.test_power_preprocessing -v` to verify shared
 training preprocessing, internal fitting-row isolation, membership routing,
 and frozen prediction in the four-model comparison.

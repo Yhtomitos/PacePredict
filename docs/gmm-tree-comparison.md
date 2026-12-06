@@ -1,6 +1,9 @@
+> Historical non-power results retained for reference. Its implementation and
+> tests were retired; current commands run the power-transformed comparison.
+
 # GMM and decision-tree comparison
 
-Implementation: [comparison script](../scripts/models/gmm_tree_model.py).
+Implementation: [comparison script](../scripts/compare_models.py).
 Complete aggregate settings, scores, hashes, and environment versions:
 [results JSON](gmm-tree-comparison-results.json).
 
@@ -83,11 +86,11 @@ From the repository root in the existing environment:
 
 ```powershell
 python -m pip install -r tests/tooling/runtime-requirements.txt
-python -u scripts/models/gmm_tree_model.py --output artifacts/gmm-tree-comparison-new
-python -m unittest tests.test_gmm_tree_comparison -v
+python -u scripts/compare_models.py --output artifacts/gmm-tree-comparison-new
+python -m unittest tests.test_power_preprocessing -v
 ```
 
-Module invocation `python -m scripts.models.compare_gmm_tree` is also supported.
+Module invocation `python -m scripts.compare_models` is also supported.
 Use `--training`, `--testing`, and `--seed` to make explicit separate experiments.
 Existing output directories are protected. The script prints stage progress and
 writes four model bundles and an aggregate report; it does not alter datasets.
