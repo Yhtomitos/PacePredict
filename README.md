@@ -208,3 +208,6 @@ python -B -m unittest discover -s tests -v
 ```
 
 Static-analysis tools and CI instructions are documented in [tests/README.md](tests/README.md).
+
+See the [GMM/decision-tree comparison](docs/gmm-tree-comparison.md) for the
+three tree schemes, shared KNN preprocessing, results, and reproduction.
