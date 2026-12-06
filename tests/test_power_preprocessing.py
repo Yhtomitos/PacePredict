@@ -14,9 +14,13 @@ class PowerTests(unittest.TestCase):
         )
         transformer = SkewPowerTransformer().fit(x)
         self.assertEqual(transformer.columns_.tolist(), [0])
-        powers = transformer.power_.lambdas_.copy()
+        power = transformer.power_
+        if power is None:
+            self.fail("Expected a fitted power transformer for skewed input")
+        powers = power.lambdas_.copy()
         transformed = transformer.transform(x)
         np.testing.assert_array_equal(transformed[:, 1], x[:, 1])
         self.assertTrue(np.isfinite(transformed).all())
         transformer.transform(x * 2)
-        np.testing.assert_array_equal(powers, transformer.power_.lambdas_)
+        self.assertIs(transformer.power_, power)
+        np.testing.assert_array_equal(powers, power.lambdas_)
