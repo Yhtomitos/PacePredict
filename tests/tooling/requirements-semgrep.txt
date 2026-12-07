@@ -1,2 +1,2 @@
 # Semgrep runs separately on Linux to isolate its tooling dependencies.
-semgrep==1.187.0
+semgrep==1.188.0
