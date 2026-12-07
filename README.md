@@ -1,6 +1,7 @@
 # PacePredict
 
-PacePredict is a running pace estimator built around a regression model.
+PacePredict estimates average running pace using KNN and Gaussian-mixture
+features followed by decision-tree regression.
 
 ## KNN pace model
 
@@ -20,8 +21,57 @@ python scripts/models/knn_pace_model.py predict --input examples/knn_workout.jso
 Training fits all eligible allocated training rows and writes ignored local
 artifacts. The explicit `evaluate` command scores the frozen model on the
 allocated testing partition. Current test MAE is 1.3289 min/mile across 23,497
-scorable testing rows; 83 labels fail the fixed quality policy. The
-Gaussian-mixture/tree pipeline remains deferred.
+scorable testing rows; 83 labels fail the fixed quality policy. This standalone
+KNN command uses standard scaling; the power-transform comparison below is
+a separate experiment.
+
+## GMM/tree model and comparison
+
+The power-transformed implementation is split into:
+
+- [Data validation](scripts/models/gmm_tree_data_validation.py): reuses KNN
+  filtering and adds training-fitted selective Yeo-Johnson preprocessing.
+- [Internal validation](scripts/models/gmm_tree_internal_validation.py): selects
+  settings on an 80/20 split confined to allocated training data, seed 42.
+- [Model fitting and prediction](scripts/models/gmm_tree_model.py): fits one
+  decision-tree regressor using context, GMM membership probabilities, or both.
+- [Comparison runner](scripts/compare_models.py): selects, refits, saves, and
+  evaluates all three tree schemes and a KNN control.
+
+```powershell
+python -u scripts/compare_models.py --output artifacts/comparison-new
+```
+
+Use a new output directory; existing artifacts are protected. Optional arguments
+are `--training`, `--testing`, and `--seed`. Fitted models and reports stay local
+under the ignored artifacts directory. Load only trusted joblib artifacts.
+
+Every scheme shares filtering, median imputation, scaling, and missing flags.
+Columns with absolute fitting-data skewness above 1 receive Yeo-Johnson powers
+before scaling; missing flags remain untransformed. The GMM uses only the six
+continuous columns. Settings and preprocessing are learned on internal fitting
+rows, then selected models are refitted on all 93,957 eligible training rows.
+Testing uses the same 23,497 eligible allocated testing rows for every model.
+Testing data is never used to fit preprocessing, GMMs, or regressors.
+
+| Model | Standard-scaling test MAE | Power-transform test MAE |
+| --- | ---: | ---: |
+| KNN | 1.3289 | 1.2978 |
+| Context ? tree | 1.4128 | 1.4127 |
+| GMM probabilities ? tree | 1.5575 | 1.5416 |
+| Context + GMM ? tree | 1.4192 | 1.4196 |
+
+Errors are minutes per mile. GMM-only features improved modestly with powers,
+but adding memberships did not improve the context-only tree's test MAE.
+See the [power experiment](docs/gmm-tree-power.md) and
+[complete results](docs/gmm-tree-power-results.json) for settings and provenance.
+The non-power GMM implementation was retired; its recorded results are retained
+as historical reference.
+
+These are exploratory comparisons on a previously inspected workout holdout.
+Runners can overlap between partitions, and no statistical significance is
+claimed. Measured workout-average heart rate makes supplied-HR estimates
+retrospective; it cannot be assumed known before a run.
 
 ## Training data
 
