@@ -122,9 +122,10 @@ stores fitted training examples. Load trusted locally produced joblib files
 only: loading can execute code. Prediction requires the same sklearn version;
 reproduce the report's environment rather than moving models between versions.
 
-Runtime dependencies: scikit-learn 1.7.2 and joblib 1.5.3; NumPy, SciPy, and
-threadpoolctl are transitive. This sklearn version supports the existing
-Python 3.10-3.14 CI matrix. See the [KNN reference](https://scikit-learn.org/1.7/modules/generated/sklearn.neighbors.KNeighborsRegressor.html)
+Runtime dependencies: scikit-learn 1.7.2 on Python 3.10 and 1.9.1 on Python
+3.11+, plus joblib 1.6.0; NumPy, SciPy, and threadpoolctl are transitive. Use
+the version installed by `runtime-requirements.txt` and recorded in the report
+when reproducing a model environment. See the [KNN reference](https://scikit-learn.org/1.7/modules/generated/sklearn.neighbors.KNeighborsRegressor.html)
 and [model persistence guidance](https://scikit-learn.org/1.7/model_persistence.html).
 
 ## Verification
