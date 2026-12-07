@@ -1,2 +1,2 @@
 # Optional benchmark only; Python 3.11+ required by numcodecs.
-numcodecs==0.16.5
+numcodecs==0.17.1
