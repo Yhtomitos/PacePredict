@@ -1,5 +1,6 @@
 # Base processing uses the standard library.
 # Cloud extraction optionally uses requirements-cloud-benchmark.txt.
-# scikit-learn 1.7.2 supports the project's Python 3.10-3.14 test matrix.
-scikit-learn==1.7.2
+# scikit-learn 1.9.1 requires Python 3.11 or newer.
+scikit-learn==1.7.2; python_version < "3.11"
+scikit-learn==1.9.1; python_version >= "3.11"
 joblib==1.6.0
