@@ -1,3 +1,9 @@
+# Model comparison dashboard planning
+
+Current branch: `plan/model-comparison-dashboard`. Planning only; no UI build.
+See [dashboard brainstorm](docs/model-comparison-dashboard.md) for proposed
+views, architecture options, data contracts, evaluation safeguards, and stages.
+
 # GMM and decision-tree comparison
 
 Branch: `feature/gmm-tree-comparison`.

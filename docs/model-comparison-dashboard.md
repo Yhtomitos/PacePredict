@@ -1,0 +1,106 @@
+# Model comparison dashboard brainstorm
+
+Status: planning only. Branch: `plan/model-comparison-dashboard`.
+No frontend framework, backend dependency, or implementation is introduced.
+
+## Purpose and audience
+
+Help researchers compare KNN and GMM-plus-tree pace estimates, inspect their
+errors, and understand which experimental conditions produced the results.
+MAE is an evaluation metric, not another prediction model. Separate aggregate
+performance evaluation from predictions for a newly entered workout.
+
+## Proposed first release
+
+### Experiment overview
+
+Choose an experiment/report and show its training and testing counts,
+preprocessing, feature schema, model settings, and dataset/model checksums.
+Display a persistent note when testing was previously inspected or runners
+overlap. Compare models from the same experiment by default; flag incompatible
+dataset hashes, filtering rules, units, or testing populations before allowing
+cross-experiment comparisons.
+
+A table and horizontal bar chart compare MAE and RMSE in min/mile, alongside
+the training-median baseline. Lower is better. Include context-only tree,
+GMM-only tree, context-plus-GMM tree, and KNN to reveal the contribution of the
+cluster layer. Distinguish standard scaling from selective power transformation.
+Do not imply that a small score difference is statistically significant.
+
+### Workout comparison
+
+Use [the example input](../examples/knn_workout.json) as a starting form:
+
+| Input | Example | Unit |
+| --- | ---: | --- |
+| Distance | 6.2 | miles |
+| Elevation gain | 100 | metres |
+| Elevation loss | 100 | metres |
+| Average heart rate | 150 | BPM |
+| Temperature | 18 | Celsius |
+| Relative humidity | 60 | percent |
+
+Show predicted pace side by side in minutes:seconds per mile, with numeric
+min/mile available for export. Derived finish time can be shown separately.
+A missing heart-rate option must remain available: measured average HR is not
+known before a run, and population imputation is not a personal fitness estimate.
+State whether a result uses measured HR or missing-value imputation.
+
+Prediction cards show model identity and preprocessing. Their disagreement is
+not a calibrated confidence interval. A scenario slider can compare responses
+to temperature or distance while holding other inputs fixed; call these model
+responses, not causal effects. Do not display MAE for one unlabeled new workout.
+Only calculate a per-workout absolute error when an observed pace is available.
+
+### Error inspection (later)
+
+Actual-versus-predicted scatter, absolute-error distributions, and subgroup MAE
+by distance, weather, elevation, and HR availability. Show sample counts and
+use fixed documented bins. Aggregate report JSON alone cannot supply these:
+a separate evaluation export needs workout identifier, model identifier,
+observed pace, predicted pace, and relevant subgroup context. Keep individual
+records local and exclude user IDs/coordinates from public exports.
+
+Use paired error differences on the same workouts for comparisons. Any future
+bootstrap interval should account for repeated workouts per runner, requiring
+runner grouping internally without exposing identifiers in the dashboard.
+Exploration must not feed tuning decisions on the existing test partition.
+
+## Layout sketch
+
+1. Experiment selector and evaluation-scope notice.
+2. MAE/RMSE summary table, baseline, and comparison chart.
+3. Workout form beside model prediction cards.
+4. Expandable methods, provenance, and exclusions.
+5. Later: error-analysis tabs and export controls.
+
+## Architecture options
+
+Start with a local dashboard reading aggregate reports. Streamlit is a candidate
+for rapid research iteration; React plus a Python API is a candidate if custom
+interaction or deployment warrants the extra work. Choose after confirming
+whether the audience is local researchers or external users.
+
+The backend should adapt each existing fitted pipeline through a common
+prediction interface. Never retrain from a dashboard request. Preserve model
+preprocessing and validate input units/ranges. Report-only views should work
+without model artifacts; prediction views should explain missing/incompatible
+artifacts. Load only allowlisted trusted local joblib files, never uploads or
+arbitrary user-provided paths. Do not ship KNN training examples to the browser.
+
+## Development sequence and acceptance criteria
+
+- Inventory current report schemas and fitted-artifact compatibility.
+- Define a versioned report/prediction contract and explicit model registry.
+- Build read-only aggregate comparisons first, with provenance and limitations.
+- Add local prediction only after checking all four artifact loaders.
+- Add per-workout evaluation export and error views as a separate feature.
+- Verify identical inputs reach each pipeline; UI changes cannot alter training.
+- Test units, missing HR, absent artifacts, invalid input, and incompatible runs.
+- Verify plotted numbers exactly match reports and provide accessible table views.
+
+## Decisions to refine
+
+Local-only versus hosted; report viewer versus live inference in the first
+release; framework choice; audience; and whether subgroup errors justify a new
+local evaluation export. No deployment or dependency installation is planned yet.
