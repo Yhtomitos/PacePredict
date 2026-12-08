@@ -20,7 +20,7 @@ from scripts.models.gmm_tree_data_validation import (  # noqa: E402  # noqa: E40
     experiment_pipeline,
 )
 
-SCHEMES = ("gmm_context_tree",)
+SCHEMES = ("context_tree", "gmm_context_tree")
 TREE_GRID = ((6, 50), (10, 50), (None, 50), (None, 200))
 
 
@@ -30,6 +30,8 @@ def tree_inputs(context: np.ndarray, probabilities: np.ndarray, scheme: str):
     Input: Shared preprocessed context and GMM posterior probabilities.
     Output: Design matrix for one decision-tree regressor.
     """
+    if scheme == "context_tree":
+        return context
     if scheme == "gmm_context_tree":
         return probabilities
     raise ValueError("Unknown tree scheme")
