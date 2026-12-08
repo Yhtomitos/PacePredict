@@ -150,3 +150,14 @@ Previous completed results are retained inside `run_history` in that same file.
 Restart the viewer to refresh. The viewer stays read-only; tuning inputs are
 provided through the CLI/config file. Do not optimize against testing MAE.
 Standalone KNN training provenance remains separate for its checksum evaluator.
+
+## Dashboard parameter search
+
+The dashboard now supports model search submissions. Each model has its own
+JSON candidate-grid input and a Run parameter search button. The server permits
+one background search at a time, shows running/failure/completion status, and
+reloads the report on refresh. The comparison runs candidates sequentially and
+selects by internal validation MAE, then evaluates frozen training refits.
+Configuration details show requested grids, selected settings and validation
+errors, plus preprocessing protocol. Existing results remain visible during a
+search. Refresh after completion; no automatic page reload is required.

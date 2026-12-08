@@ -117,7 +117,7 @@ def main():
         / "training-data/model-training/testing/testing-workouts.json.gz",
     )
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "artifacts/gmm-tree-power"
+        "--output", type=Path, default=ROOT / "artifacts/model-comparison-report"
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(

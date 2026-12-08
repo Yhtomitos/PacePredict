@@ -1,14 +1,20 @@
-"""Serve an aggregate model report on localhost without modifying it."""
+"""Serve model reports and training-only parameter searches on localhost."""
 
 import argparse
 import html
 import json
 import math
+import secrets
+import sys
+import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "artifacts/gmm-tree-power/result.json"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+DEFAULT_REPORT = ROOT / "artifacts/model-comparison-report/result.json"
 
 
 def render_report(path: Path) -> str:
@@ -39,7 +45,7 @@ def render_report(path: Path) -> str:
         )
         table.append(f"<tr><td>{name}</td><td>{value:.4f}</td></tr>")
     return f'''<!doctype html><html lang="en"><meta charset="utf-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
                     <title>PacePredict — model report</title>
                     <style>
                         body
@@ -87,16 +93,16 @@ def render_report(path: Path) -> str:
                     </style>
                     <main>
                         <h1>Model comparison</h1>
-                        <p>Allocated Testing Results · Lower MAE is Better.</p>
-                        <small>Report: {html.escape(path.name)} · Local, Read-Only</small>
+<p>Allocated Testing Results · Lower MAE is Better.</p>
+<small>Report: {html.escape(path.name)} · Local, Read-Only</small>
                         <section>
                             <h2>Mean Absolute Error</h2>
                             <div class="chart">
-                                <svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
-                                    <title id="chart-title">MAE (min/mile) by model</title>
-                                    <text x="10" y="18">Model</text>{"".join(bars)}
-                                    <line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="white"/>
-                                    <text x="430" y="{height-30}">MAE (min/mile)</text>
+<svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
+<title id="chart-title">MAE (min/mile) by model</title>
+<text x="10" y="18">Model</text>{"".join(bars)}
+<line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="white"/>
+<text x="430" y="{height - 30}">MAE (min/mile)</text>
                                 </svg>
                             </div>
                             <table>
@@ -109,31 +115,170 @@ def render_report(path: Path) -> str:
                                 <tbody>{"".join(table)}</tbody>
                             </table>
                         </section>
-                        <p>Exploratory results on a previously inspected testing partition. 
-                        Runners may overlap between training and testing. Differences alone do not
+<p>Exploratory results on a previously inspected testing partition. 
+Runners may overlap between training and testing.
+Differences alone do not
                         establish statistical significance.</p>
                     </main>
                 </html>'''
 
 
-def main() -> None:
+def default_config():
+    """Return independent model search grids for dashboard inputs."""
+    return {
+        "knn": {"neighbors": [15, 25, 50]},
+        "context_tree": {"tree_grid": [[6, 50], [10, 50]]},
+        "gmm_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
+        "context_gmm_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
+    }
+
+
+def validate_config(config):  # noqa: C901 - validate separate grid types
+    """Reject invalid or excessively large dashboard parameter searches."""
+    for name, options in config.items():
+        allowed = (
+            {"neighbors"} if name == "knn" else {"tree_grid", "components"}
+        )
+        if not isinstance(options, dict) or set(options) - allowed:
+            raise ValueError("Unknown parameter")
+        for key in ("neighbors", "components"):
+            if key in options:
+                values = options[key]
+                if not isinstance(values, list) or not 1 <= len(values) <= 10:
+                    raise ValueError("Use 1 to 10 candidates")
+                if any(
+                    type(v) is not int or not 1 <= v <= 100 for v in values
+                ):
+                    raise ValueError(
+                        "Candidates must be integers from 1 to 100"
+                    )
+        for pair in options.get("tree_grid", []):
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ValueError("Tree grids require [depth, leaf] pairs")
+            depth, leaf = pair
+            if depth is not None and (
+                type(depth) is not int or not 1 <= depth <= 50
+            ):
+                raise ValueError("Depth must be null or 1 to 50")
+            if type(leaf) is not int or not 1 <= leaf <= 10000:
+                raise ValueError("Leaf size must be 1 to 10000")
+        if "tree_grid" in options and not 1 <= len(options["tree_grid"]) <= 10:
+            raise ValueError("Use 1 to 10 tree candidates")
+
+
+def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
     """Serve the report on loopback; Ctrl+C stops the viewer."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--port", type=int, default=8050)
     args = parser.parse_args()
-    page = render_report(args.report).encode("utf-8")
+    token = secrets.token_urlsafe(32)
+    state = {"running": False, "message": "Ready"}
+    lock = threading.Lock()
+
+    def run_search(config):
+        try:
+            from scripts.compare_models import compare
+            from scripts.models.knn_data_validation import DEFAULT_TRAINING
+
+            compare(
+                DEFAULT_TRAINING,
+                ROOT
+                / "training-data/model-training/testing"
+                / "testing-workouts.json.gz",
+                args.report.parent,
+                config=config,
+            )
+            state["message"] = "Search completed; results updated"
+        except Exception as error:
+            state["message"] = f"Search failed: {error}"
+        finally:
+            state["running"] = False
+
+    def page_content():
+        page = render_report(args.report)
+        report = json.loads(args.report.read_text(encoding="utf-8"))
+        fields = []
+        for model, options in default_config().items():
+            fields.append(
+                f'<p><label>{model}<br><textarea name="{model}" '
+                f'rows="4" cols="65">'
+                f"{html.escape(json.dumps(options))}</textarea></label></p>"
+            )
+        details = html.escape(
+            json.dumps(
+                {
+                    "requested_search": report.get("validation", {}).get(
+                        "search_config"
+                    ),
+                    "selected": report.get("validation", {}).get("selected"),
+                    "protocol": report.get("protocol"),
+                },
+                indent=2,
+            )
+        )
+        disabled = "disabled" if state["running"] else ""
+        controls = (
+            "<section><h2>Tune models independently</h2>"
+            "<p>JSON grids; selection uses validation MAE, "
+            "not test MAE. Runs are sequential. Refresh for progress.</p>"
+            f'<p role="status">{html.escape(state["message"])}</p>'
+            '<form method="post" action="/tune">'
+            f'<input type="hidden" name="token" value="{token}">'
+            + "".join(fields)
+            + f"<button {disabled}>Run search</button></form></section>"
+            + "<section><h2>Configuration details</h2><pre>"
+            + details
+            + "</pre></section>"
+        )
+        return page.replace("</main>", controls + "</main>").encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path not in {"/", "/index.html"}:
                 self.send_error(404)
                 return
+            page = page_content()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
             self.end_headers()
             self.wfile.write(page)
+
+        def do_POST(self):
+            if self.path != "/tune":
+                self.send_error(404)
+                return
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 16384:
+                self.send_error(400)
+                return
+            form = parse_qs(self.rfile.read(size).decode("utf-8"))
+            if form.get("token") != [token]:
+                self.send_error(403)
+                return
+            try:
+                config = {
+                    name: json.loads(form[name][0])
+                    for name in default_config()
+                }
+                validate_config(config)
+            except (ValueError, KeyError, TypeError) as error:
+                self.send_error(400, str(error))
+                return
+            with lock:
+                if state["running"]:
+                    self.send_error(409, "A search is already running")
+                    return
+                state.update(
+                    running=True, message="Search running; refresh for results"
+                )
+                threading.Thread(
+                    target=run_search, args=(config,), daemon=True
+                ).start()
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
 
     server = HTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Read-only report viewer: http://127.0.0.1:{args.port}", flush=True)

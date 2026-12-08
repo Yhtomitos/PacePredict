@@ -38,3 +38,20 @@ class ReportViewerTests(unittest.TestCase):
                 )
                 with self.assertRaises(ValueError):
                     render_report(path)
+
+
+class TuningTests(unittest.TestCase):
+    def test_parameter_validation(self):
+        from scripts.view_model_report import default_config, validate_config
+
+        validate_config(default_config())
+        for options in [
+            {"neighbors": [0]},
+            {"neighbors": []},
+            {"neighbors": [True]},
+            {"unknown": [1]},
+        ]:
+            with self.assertRaises(ValueError):
+                validate_config({"knn": options})
+        with self.assertRaises(ValueError):
+            validate_config({"gmm_tree": {"tree_grid": [[-1, 2]]}})
