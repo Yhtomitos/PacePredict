@@ -199,11 +199,30 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         page = render_report(args.report)
         report = json.loads(args.report.read_text(encoding="utf-8"))
         fields = []
+        descriptions = {
+            "knn": "neighbors: number of similar training workouts used to "
+            "estimate pace. Smaller values follow local patterns; larger "
+            "values give smoother estimates.",
+            "context_tree": "tree_grid: candidate [maximum depth, minimum "
+            "samples per leaf] pairs. Depth limits the number of splits along "
+            "a path (null means unlimited). Leaf size sets the fewest "
+            "training workouts in a final prediction group; larger leaves "
+            "usually smooth predictions.",
+            "gmm_tree": "components: candidate numbers of Gaussian context "
+            "groups. More groups allow finer structure. tree_grid uses "
+            "[maximum depth, minimum samples per leaf]; null depth is "
+            "unlimited. This tree receives membership probabilities only.",
+            "context_gmm_tree": "components: candidate numbers of Gaussian "
+            "context groups. tree_grid uses [maximum depth, minimum samples "
+            "per leaf]; null depth is unlimited. Larger leaf sizes smooth "
+            "predictions. This tree receives context plus memberships.",
+        }
         for model, options in default_config().items():
             fields.append(
                 f'<p><label>{model}<br><textarea name="{model}" '
                 f'rows="4" cols="65">'
-                f"{html.escape(json.dumps(options))}</textarea></label></p>"
+                f"{html.escape(json.dumps(options))}</textarea></label>"
+                f"<br><small>{html.escape(descriptions[model])}</small></p>"
             )
         details = html.escape(
             json.dumps(
@@ -220,8 +239,9 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         disabled = "disabled" if state["running"] else ""
         controls = (
             "<section><h2>Tune models independently</h2>"
-            "<p>JSON grids; selection uses validation MAE, "
-            "not test MAE. Runs are sequential. Refresh for progress.</p>"
+            "<p>Lists contain candidate values to try. "
+            "Lower validation MAE selects the configuration. "
+            "Testing MAE is not used for selection. Refresh for progress.</p>"
             f'<p role="status">{html.escape(state["message"])}</p>'
             '<form method="post" action="/tune">'
             f'<input type="hidden" name="token" value="{token}">'
