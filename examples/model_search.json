@@ -1,0 +1,58 @@
+{
+  "knn": {
+    "neighbors": [
+      15,
+      25,
+      50
+    ]
+  },
+  "context_tree": {
+    "tree_grid": [
+      [
+        6,
+        50
+      ],
+      [
+        10,
+        50
+      ],
+      [
+        null,
+        200
+      ]
+    ]
+  },
+  "gmm_tree": {
+    "components": [
+      2,
+      4,
+      8
+    ],
+    "tree_grid": [
+      [
+        6,
+        50
+      ],
+      [
+        10,
+        50
+      ]
+    ]
+  },
+  "context_gmm_tree": {
+    "components": [
+      2,
+      4
+    ],
+    "tree_grid": [
+      [
+        10,
+        50
+      ],
+      [
+        null,
+        200
+      ]
+    ]
+  }
+}

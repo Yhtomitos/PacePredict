@@ -26,24 +26,24 @@ from scripts.models.gmm_tree_model import fit_selected, predict_bundle  # noqa: 
 from scripts.models.knn_pace_model import regression_metrics  # noqa: E402
 
 
-def compare(training: Path, testing: Path, output: Path, *, seed=42):
+def compare(
+    training: Path, testing: Path, output: Path, *, seed=42, config=None
+):
     """Select on training, freeze all fits, then evaluate allocated testing.
 
     Input: Verified disjoint partitions, new artifact directory, seed.
     Output: Saved models, checksums, validation scores, and test comparison.
     """
-    if output.exists():
-        raise ValueError("Use a new output directory")
+    output.mkdir(parents=True, exist_ok=True)
     train_ids = {r["workout_id"] for r in summary_rows(training)}
     test_ids = {r["workout_id"] for r in summary_rows(testing)}
     if train_ids & test_ids:
         raise ValueError("Training and testing workout IDs overlap")
     x, y, data = load_training(training)
     status("Selecting models using training-only validation")
-    validation = select_models(x, y, seed=seed)
+    validation = select_models(x, y, seed=seed, config=config)
     status("Refitting selected settings on all eligible training rows")
     models = fit_selected(x, y, validation["selected"], seed=seed)
-    output.mkdir(parents=True)
     hashes = {}
     for name, bundle in models.items():
         path = output / f"{name}.joblib"
@@ -90,9 +90,15 @@ def compare(training: Path, testing: Path, output: Path, *, seed=42):
             "limitation": "Inspected workout holdout; runners overlap",
         },
     }
-    (output / "report.json").write_text(
+    existing = output / "result.json"
+    if existing.exists():
+        previous = json.loads(existing.read_text(encoding="utf-8"))
+        history = previous.pop("run_history", [])
+        report["run_history"] = [*history, previous]
+    (output / "result.tmp").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
+    (output / "result.tmp").replace(output / "result.json")
     return report
 
 
@@ -111,11 +117,19 @@ def main():
         / "training-data/model-training/testing/testing-workouts.json.gz",
     )
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "artifacts/gmm-tree-power"
+        "--output",
+        type=Path,
+        default=ROOT / "artifacts/model-comparison-report",
     )
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--config", type=Path, help="Independent model grids JSON"
+    )
     args = parser.parse_args()
-    report = compare(args.training, args.testing, args.output, seed=args.seed)
+    config = json.loads(args.config.read_text()) if args.config else None
+    report = compare(
+        args.training, args.testing, args.output, seed=args.seed, config=config
+    )
     print(json.dumps(report["testing_metrics"], indent=2))
 
 
