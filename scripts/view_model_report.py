@@ -126,7 +126,7 @@ def render_report(path: Path) -> str:
 def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
-        "knn": {"neighbors": [15, 25, 50]},
+        "knn": {"neighbours": [15, 25, 50]},
         "context_tree": {"tree_grid": [[6, 50], [10, 50]]},
         "gmm_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
         "context_gmm_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
@@ -137,11 +137,11 @@ def validate_config(config):  # noqa: C901 - validate separate grid types
     """Reject invalid or excessively large dashboard parameter searches."""
     for name, options in config.items():
         allowed = (
-            {"neighbors"} if name == "knn" else {"tree_grid", "components"}
+            {"neighbours"} if name == "knn" else {"tree_grid", "components"}
         )
         if not isinstance(options, dict) or set(options) - allowed:
             raise ValueError("Unknown parameter")
-        for key in ("neighbors", "components"):
+        for key in ("neighbours", "components"):
             if key in options:
                 values = options[key]
                 if not isinstance(values, list) or not 1 <= len(values) <= 10:
@@ -200,22 +200,18 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         report = json.loads(args.report.read_text(encoding="utf-8"))
         fields = []
         descriptions = {
-            "knn": "neighbors: number of similar training workouts used to "
-            "estimate pace. Smaller values follow local patterns; larger "
-            "values give smoother estimates.",
-            "context_tree": "tree_grid: candidate [maximum depth, minimum "
-            "samples per leaf] pairs. Depth limits the number of splits along "
-            "a path (null means unlimited). Leaf size sets the fewest "
-            "training workouts in a final prediction group; larger leaves "
-            "usually smooth predictions.",
-            "gmm_tree": "components: candidate numbers of Gaussian context "
-            "groups. More groups allow finer structure. tree_grid uses "
-            "[maximum depth, minimum samples per leaf]; null depth is "
-            "unlimited. This tree receives membership probabilities only.",
-            "context_gmm_tree": "components: candidate numbers of Gaussian "
-            "context groups. tree_grid uses [maximum depth, minimum samples "
-            "per leaf]; null depth is unlimited. Larger leaf sizes smooth "
-            "predictions. This tree receives context plus memberships.",
+            "knn":              "neighbours: number of similar training workouts used to "
+                                "estimate pace. Number resulting in lowest validation MAE is selected.",
+            "context_tree":     "tree_grid: candidate [maximum depth, minimum "
+                                "samples per leaf] pairs. Depth limits the number of splits along "
+                                "a path (null means unlimited). Pairs that minimise validation MAE "
+                                "are selected. This tree receives context only.",
+            "gmm_tree":         "components: candidate numbers of Gaussian context "
+                                "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. Null depth "
+                                "is unlimited. This tree receives membership probabilities only.",
+            "context_gmm_tree": "components: candidate numbers of Gaussian context "
+                                "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. Null depth "
+                                "is unlimited. This tree receives context and membership probabilities.",
         }
         for model, options in default_config().items():
             fields.append(
@@ -242,7 +238,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             "<p>Lists contain candidate values to try. "
             "Lower validation MAE selects the configuration. "
             "Testing MAE is not used for selection. Refresh for progress.</p>"
-            f'<p role="status">{html.escape(state["message"])}</p>'
+            f'<p role="status">{ html.escape(state["message"]) }</p>'
             '<form method="post" action="/tune">'
             f'<input type="hidden" name="token" value="{token}">'
             + "".join(fields)
