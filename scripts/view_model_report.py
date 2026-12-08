@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = ROOT / "docs/gmm-tree-power-results.json"
+DEFAULT_REPORT = ROOT / "artifacts/gmm-tree-power/result.json"
 
 
 def render_report(path: Path) -> str:

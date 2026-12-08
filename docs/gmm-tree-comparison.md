@@ -5,7 +5,7 @@
 
 Implementation: [comparison script](../scripts/compare_models.py).
 Complete aggregate settings, scores, hashes, and environment versions:
-[results JSON](gmm-tree-comparison-results.json).
+[results JSON](../artifacts/gmm-tree-power/result.json).
 
 ## Fair comparison protocol
 

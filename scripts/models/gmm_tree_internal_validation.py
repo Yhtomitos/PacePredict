@@ -14,7 +14,9 @@ from scripts.models.gmm_tree_data_validation import (
 from scripts.models.knn_pace_model import regression_metrics
 
 
-def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
+def select_models(
+    x, y, *, seed=42, components=(2, 4, 8), config=None
+) -> dict[str, Any]:
     """Select all settings using the same training-only 80/20 holdout.
 
     Input: Eligible training X/y, deterministic seed, component candidates.
@@ -22,6 +24,10 @@ def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
     """
     from scripts.models.gmm_tree_model import SCHEMES, TREE_GRID, tree_inputs
 
+    config = config or {}
+    unknown = set(config) - {"knn", *SCHEMES}
+    if unknown:
+        raise ValueError(f"Unknown model names: {unknown}")
     fit_ids, val_ids = train_test_split(
         np.arange(len(y)), test_size=0.2, random_state=seed
     )
@@ -29,7 +35,7 @@ def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
     a = preprocessing.fit_transform(x[fit_ids])
     b = preprocessing.transform(x[val_ids])
     scores = {name: [] for name in ("knn", *SCHEMES)}
-    for k in (5, 15, 25, 50):
+    for k in config.get("knn", {}).get("neighbors", [5, 15, 25, 50]):
         if k > len(fit_ids):
             continue
         knn = experiment_pipeline(k).named_steps["knn"].fit(a, y[fit_ids])
@@ -39,7 +45,15 @@ def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
                 **regression_metrics(y[val_ids], knn.predict(b)),
             }
         )
-    for count in (0, *components):
+    # Each scheme can independently restrict its component and tree grid.
+    component_grid = sorted(
+        set(
+            c
+            for name in SCHEMES[1:]
+            for c in config.get(name, {}).get("components", components)
+        )
+    )
+    for count in (0, *component_grid):
         if count:
             gmm = GaussianMixture(
                 n_components=count,
@@ -54,7 +68,11 @@ def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
         schemes = SCHEMES[1:] if count else SCHEMES[:1]
         for scheme in schemes:
-            for depth, leaf in TREE_GRID:
+            options = config.get(scheme, {})
+            if count and count not in options.get("components", components):
+                continue
+            grid = options.get("tree_grid", TREE_GRID)
+            for depth, leaf in grid:
                 tree = DecisionTreeRegressor(
                     max_depth=depth, min_samples_leaf=leaf, random_state=seed
                 ).fit(tree_inputs(a, p, scheme), y[fit_ids])
@@ -69,6 +87,7 @@ def select_models(x, y, *, seed=42, components=(2, 4, 8)) -> dict[str, Any]:
                     }
                 )
     return {
+        "search_config": config,
         "seed": seed,
         "fitting_records": len(fit_ids),
         "validation_records": len(val_ids),

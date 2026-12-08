@@ -64,7 +64,7 @@ Testing data is never used to fit preprocessing, GMMs, or regressors.
 Errors are minutes per mile. GMM-only features improved modestly with powers,
 but adding memberships did not improve the context-only tree's test MAE.
 See the [power experiment](docs/gmm-tree-power.md) and
-[complete results](docs/gmm-tree-power-results.json) for settings and provenance.
+[complete results](artifacts/gmm-tree-power/result.json) for settings and provenance.
 The non-power GMM implementation was retired; its recorded results are retained
 as historical reference.
 

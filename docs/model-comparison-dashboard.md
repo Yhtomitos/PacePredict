@@ -8,7 +8,7 @@ python scripts/view_model_report.py
 
 Open http://127.0.0.1:8050 in your browser. Stop with Ctrl+C.
 No additional dependencies are required. The default report is the tracked
-`docs/gmm-tree-power-results.json`; no model artifacts are loaded.
+`artifacts/gmm-tree-power/result.json`; no model artifacts are loaded.
 Use `--report artifacts/gmm-tree-power/report.json` for a local experiment
 report or `--port 8051` for another loopback port. The report must contain
 `testing_metrics` with `mae_min_per_mile` for each model.
@@ -133,3 +133,20 @@ arbitrary user-provided paths. Do not ship KNN training examples to the browser.
 Local-only versus hosted; report viewer versus live inference in the first
 release; framework choice; audience; and whether subgroup errors justify a new
 local evaluation export. No deployment or dependency installation is planned yet.
+
+## Independent tuning runs
+
+Edit `examples/model_search.json` to set independent candidate grids. A tree
+pair is `[max_depth, min_samples_leaf]`; `null` means unlimited depth.
+
+```powershell
+python -u scripts/compare_models.py --config examples/model_search.json
+python scripts/view_model_report.py
+```
+
+Each invocation runs candidates sequentially, selects by training-only validation
+MAE, refits, and evaluates. The shared output is `artifacts/gmm-tree-power/result.json`.
+Previous completed results are retained inside `run_history` in that same file.
+Restart the viewer to refresh. The viewer stays read-only; tuning inputs are
+provided through the CLI/config file. Do not optimize against testing MAE.
+Standalone KNN training provenance remains separate for its checksum evaluator.
