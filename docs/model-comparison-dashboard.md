@@ -1,3 +1,32 @@
+# Local read-only model report viewer
+
+Run from the repository root:
+
+```powershell
+python scripts/view_model_report.py
+```
+
+Open http://127.0.0.1:8050 in your browser. Stop with Ctrl+C.
+No additional dependencies are required. The default report is the tracked
+`docs/gmm-tree-power-results.json`; no model artifacts are loaded.
+Use `--report artifacts/gmm-tree-power/report.json` for a local experiment
+report or `--port 8051` for another loopback port. The report must contain
+`testing_metrics` with `mae_min_per_mile` for each model.
+
+The horizontal chart and accessible values table expose `model` and
+`MAE (min/mile)`. Values use four decimal places. Lower is better.
+The page contains no external assets or services. It reads the report once
+at startup and never modifies it. Restart to load changed results.
+Only the report page is served; workspace files are not exposed.
+
+This release is limited to aggregate report viewing: no inference, training,
+uploads, or interactive workout forms. Test results are exploratory because
+the existing testing partition has been inspected and runners can overlap.
+
+Validation: `python -m unittest tests.test_report_viewer -v`.
+
+## Earlier brainstorm (future ideas, outside current scope)
+
 # Model comparison dashboard brainstorm
 
 Status: planning only. Branch: `plan/model-comparison-dashboard`.

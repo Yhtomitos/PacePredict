@@ -261,3 +261,9 @@ Static-analysis tools and CI instructions are documented in [tests/README.md](te
 
 See the [GMM/decision-tree comparison](docs/gmm-tree-comparison.md) for the
 three tree schemes, shared KNN preprocessing, results, and reproduction.
+
+## Local report viewer
+
+Run `python scripts/view_model_report.py` and open http://127.0.0.1:8050
+to view the model MAE chart and values table. This reads existing aggregate
+reports only. See the [viewer guide](docs/model-comparison-dashboard.md).
