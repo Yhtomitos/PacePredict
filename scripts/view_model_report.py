@@ -46,7 +46,8 @@ def render_report(path: Path) -> str:
         table.append(f"<tr><td>{name}</td><td>{value:.4f}</td></tr>")
     return f'''<!doctype html><html lang="en">
                     <meta charset="utf-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <meta name="viewport"
+                          content="width=device-width, initial-scale=1">
                     <title>PacePredict — model report</title>
                     <style>
                         body
@@ -95,15 +96,21 @@ def render_report(path: Path) -> str:
                     <main>
                         <h1>Model comparison</h1>
                         <p>Allocated Testing Results · Lower MAE is Better.</p>
-                        <small>Report: {html.escape(path.name)} · Local, Read-Only</small>
+                        <small>Report: {html.escape(path.name)} · Local,
+                        Read-Only</small>
                         <section>
                             <h2>Mean Absolute Error</h2>
                             <div class="chart">
-                                <svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
-                                    <title id="chart-title">MAE (min/mile) by model</title>
-                                    <text x="10" y="18">Model</text>{"".join(bars)}
-                                    <line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="#d4d2cf"/>
-                                    <text x="430" y="{height - 30}">MAE (min/mile)</text>
+                                <svg viewBox="0 0 760 {height}" role="img"
+                                     aria-labelledby="chart-title">
+                                    <title id="chart-title">MAE (min/mile) by
+                                    model</title>
+                                    <text x="10" y="18">Model</text>
+                                    {"".join(bars)}
+                                    <line x1="240" y1="25" x2="240"
+                                          y2="{height - 55}" stroke="#d4d2cf"/>
+                                    <text x="430" y="{height - 30}">
+                                    MAE (min/mile)</text>
                                 </svg>
                             </div>
                             <table>
@@ -116,9 +123,10 @@ def render_report(path: Path) -> str:
                                 <tbody>{"".join(table)}</tbody>
                             </table>
                         </section>
-                        <p>Exploratory results on a previously inspected testing partition. 
-                        Runners (not workouts) may overlap between training and testing.
-                        Differences alone do not establish statistical significance.</p>
+                        <p>Exploratory results on a previously inspected
+                        testing partition. Runners (not workouts) may overlap
+                        between training and testing. Differences alone do not
+                        establish statistical significance.</p>
                     </main>
                 </html>'''
 
@@ -201,17 +209,22 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         fields = []
         descriptions = {
             "knn": "neighbours: number of similar training workouts used to "
-            "estimate pace. Number resulting in lowest validation MAE is selected.",
+            "estimate pace. Number resulting in lowest validation MAE "
+            "is selected.",
             "context_tree": "tree_grid: candidate [maximum depth, minimum "
             "samples per leaf] pairs. Depth limits the number of splits along "
-            "a path (null means unlimited). Pairs that minimise validation MAE "
+            "a path (null means unlimited). Pairs that minimise "
+            "validation MAE "
             "are selected. This tree receives context only.",
             "gmm_tree": "components: candidate numbers of Gaussian context "
-            "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. Null depth "
-            "is unlimited. This tree receives membership probabilities only.",
-            "context_gmm_tree": "components: candidate numbers of Gaussian context "
-            "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. Null depth "
-            "is unlimited. This tree receives context and membership probabilities.",
+            "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. "
+            "Null depth is unlimited. This tree receives membership "
+            "probabilities only.",
+            "context_gmm_tree": "components: candidate numbers of "
+            "Gaussian context "
+            "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. "
+            "Null depth is unlimited. This tree receives context and "
+            "membership probabilities.",
         }
         for model, options in default_config().items():
             fields.append(
