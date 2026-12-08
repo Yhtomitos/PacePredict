@@ -49,11 +49,11 @@ def select_models(
     component_grid = sorted(
         set(
             c
-            for name in SCHEMES[1:]
+            for name in SCHEMES
             for c in config.get(name, {}).get("components", components)
         )
     )
-    for count in (0, *component_grid):
+    for count in component_grid:
         if count:
             gmm = GaussianMixture(
                 n_components=count,
@@ -66,7 +66,7 @@ def select_models(
             q = gmm.predict_proba(b[:, : len(FEATURES)])
         else:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
-        schemes = SCHEMES[1:] if count else SCHEMES[:1]
+        schemes = SCHEMES
         for scheme in schemes:
             options = config.get(scheme, {})
             if count and count not in options.get("components", components):

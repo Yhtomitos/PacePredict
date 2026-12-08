@@ -1,3 +1,9 @@
+> Current supported comparison: KNN versus `gmm_context_tree` only.
+> The latter fits a GMM on preprocessed continuous workout features and feeds
+> only its membership probabilities to one decision-tree regressor. Original
+> context-only and context-plus-membership trees are retired. Earlier multi-model
+> comparisons below are historical, not the current dashboard contract.
+
 # Selective power transformation experiment
 
 Run `python -u scripts/compare_models.py` from the repository root.

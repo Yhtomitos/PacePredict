@@ -54,4 +54,4 @@ class TuningTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_config({"knn": options})
         with self.assertRaises(ValueError):
-            validate_config({"gmm_tree": {"tree_grid": [[-1, 2]]}})
+            validate_config({"gmm_context_tree": {"tree_grid": [[-1, 2]]}})
