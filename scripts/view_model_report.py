@@ -135,9 +135,7 @@ def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
         "knn": {"neighbours": [15, 25, 50]},
-        "context_tree": {"tree_grid": [[6, 50], [10, 50]]},
-        "gmm_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
-        "context_gmm_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
+        "gmm_context_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
     }
 
 
@@ -211,19 +209,9 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             "knn": "neighbours: number of similar training workouts used to "
             "estimate pace. Number resulting in lowest validation MAE "
             "is selected.",
-            "context_tree": "tree_grid: candidate [maximum depth, minimum "
-            "samples per leaf] pairs. Depth limits the number of splits along "
-            "a path (null means unlimited). Pairs that minimise "
-            "validation MAE "
-            "are selected. This tree receives context only.",
-            "gmm_tree": "components: candidate numbers of Gaussian context "
-            "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. "
-            "Null depth is unlimited. This tree receives membership "
-            "probabilities only.",
-            "context_gmm_tree": "components: candidate numbers of "
-            "Gaussian context "
-            "groups.\ntree_grid: [maximum depth, minimum samples per leaf]. "
-            "Null depth is unlimited. This tree receives context and "
+            "gmm_context_tree": "components: candidate numbers of Gaussian "
+            "context groups. tree_grid uses [maximum depth, minimum samples "
+            "per leaf]; null depth is unlimited. The tree receives only GMM "
             "membership probabilities.",
         }
         for model, options in default_config().items():
