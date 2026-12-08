@@ -34,36 +34,86 @@ def render_report(path: Path) -> str:
         bars.append(
             f'<text x="225" y="{y + 21}" text-anchor="end">{name}</text>'
             f'<rect x="240" y="{y}" width="{width}" height="32" '
-            f'rx="4" fill="#2563eb"/>'
+            f'rx="4" fill="#ff4800"/>'
             f'<text x="{250 + width}" y="{y + 21}">{value:.4f}</text>'
         )
         table.append(f"<tr><td>{name}</td><td>{value:.4f}</td></tr>")
     return f'''<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PacePredict — model report</title>
-<style>
-body{{font:16px system-ui,sans-serif;background:#f1f5f9;color:#172033;
-margin:0;padding:32px}}main{{max-width:960px;margin:auto}}
-section{{background:white;padding:24px;border-radius:12px;margin:24px 0}}
-h1{{margin-bottom:8px}}p{{line-height:1.6}}.chart{{overflow-x:auto}}
-svg{{width:100%;min-width:720px}}text{{font:14px system-ui;fill:#172033}}
-table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;
-padding:12px;border-bottom:1px solid #dbe2ea}}small{{color:#475569}}
-</style><main><h1>Model comparison</h1>
-<p>Allocated testing results · lower MAE is better.</p>
-<small>Report: {html.escape(path.name)} · Local, read-only viewer</small>
-<section><h2>Mean absolute error</h2><div class="chart">
-<svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
-<title id="chart-title">MAE (min/mile) by model</title>
-<text x="10" y="18">model</text>{"".join(bars)}
-<line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="#64748b"/>
-<text x="240" y="{height - 30}">0</text>
-<text x="430" y="{height - 8}">MAE (min/mile)</text></svg></div>
-<table><caption>Model error values</caption><thead><tr><th>model</th>
-<th>MAE (min/mile)</th></tr></thead><tbody>{"".join(table)}</tbody></table>
-</section><p>Exploratory results on a previously inspected testing partition.
-Runners may overlap between training and testing. Differences alone do not
-establish statistical significance.</p></main></html>'''
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>PacePredict — model report</title>
+                    <style>
+                        body
+                        {{  
+                            font:16px system-ui,sans-serif;
+                            background:black;
+                            color:#white;
+                            margin:0;
+                            padding:32px
+                        }}
+                        main
+                        {{  
+                            max-width:960px;
+                            margin:auto
+                        }}
+                        section
+                        {{
+                            background:#4c4c4c;
+                            padding:24px;
+                            border-radius:12px;
+                            margin:24px 0
+                        }}
+                        h1{{ margin-bottom:8px }}
+                        p{{ line-height:1.6 }}
+                            .chart{{ overflow-x:auto }}
+                        svg
+                        {{
+                            width:100%;
+                            min-width:720px
+                        }}
+                        text
+                        {{
+                            font:14px system-ui;
+                            fill:#white
+                        }}
+                        table
+                        {{
+                            border-collapse:collapse;
+                            width:100%
+                        }} th,td {{
+                            text-align:left;
+                            padding:12px;
+                            border-bottom:1px solid #dbe2ea
+                        }} small {{ color:#475569 }}
+                    </style>
+                    <main>
+                        <h1>Model comparison</h1>
+                        <p>Allocated Testing Results · Lower MAE is Better.</p>
+                        <small>Report: {html.escape(path.name)} · Local, Read-Only</small>
+                        <section>
+                            <h2>Mean Absolute Error</h2>
+                            <div class="chart">
+                                <svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
+                                    <title id="chart-title">MAE (min/mile) by model</title>
+                                    <text x="10" y="18">Model</text>{"".join(bars)}
+                                    <line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="white"/>
+                                    <text x="430" y="{height-30}">MAE (min/mile)</text>
+                                </svg>
+                            </div>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>model</th>
+                                        <th>MAE (min/mile)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>{"".join(table)}</tbody>
+                            </table>
+                        </section>
+                        <p>Exploratory results on a previously inspected testing partition. 
+                        Runners may overlap between training and testing. Differences alone do not
+                        establish statistical significance.</p>
+                    </main>
+                </html>'''
 
 
 def main() -> None:
