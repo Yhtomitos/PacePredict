@@ -44,15 +44,16 @@ def render_report(path: Path) -> str:
             f'<text x="{250 + width}" y="{y + 21}">{value:.4f}</text>'
         )
         table.append(f"<tr><td>{name}</td><td>{value:.4f}</td></tr>")
-    return f'''<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+    return f'''<!doctype html><html lang="en">
+                    <meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
                     <title>PacePredict — model report</title>
                     <style>
                         body
                         {{  
                             font:16px system-ui,sans-serif;
                             background:black;
-                            color:#white;
+                            color:#d4d2cf;
                             margin:0;
                             padding:32px
                         }}
@@ -79,7 +80,7 @@ def render_report(path: Path) -> str:
                         text
                         {{
                             font:14px system-ui;
-                            fill:#white
+                            fill:#d4d2cf
                         }}
                         table
                         {{
@@ -89,20 +90,20 @@ def render_report(path: Path) -> str:
                             text-align:left;
                             padding:12px;
                             border-bottom:1px solid #dbe2ea
-                        }} small {{ color:#475569 }}
+                        }} small {{ color:#d4d2cf }}
                     </style>
                     <main>
                         <h1>Model comparison</h1>
-<p>Allocated Testing Results · Lower MAE is Better.</p>
-<small>Report: {html.escape(path.name)} · Local, Read-Only</small>
+                        <p>Allocated Testing Results · Lower MAE is Better.</p>
+                        <small>Report: {html.escape(path.name)} · Local, Read-Only</small>
                         <section>
                             <h2>Mean Absolute Error</h2>
                             <div class="chart">
-<svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
-<title id="chart-title">MAE (min/mile) by model</title>
-<text x="10" y="18">Model</text>{"".join(bars)}
-<line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="white"/>
-<text x="430" y="{height - 30}">MAE (min/mile)</text>
+                                <svg viewBox="0 0 760 {height}" role="img" aria-labelledby="chart-title">
+                                    <title id="chart-title">MAE (min/mile) by model</title>
+                                    <text x="10" y="18">Model</text>{"".join(bars)}
+                                    <line x1="240" y1="25" x2="240" y2="{height - 55}" stroke="#d4d2cf"/>
+                                    <text x="430" y="{height - 30}">MAE (min/mile)</text>
                                 </svg>
                             </div>
                             <table>
@@ -115,10 +116,9 @@ def render_report(path: Path) -> str:
                                 <tbody>{"".join(table)}</tbody>
                             </table>
                         </section>
-<p>Exploratory results on a previously inspected testing partition. 
-Runners may overlap between training and testing.
-Differences alone do not
-                        establish statistical significance.</p>
+                        <p>Exploratory results on a previously inspected testing partition. 
+                        Runners (not workouts) may overlap between training and testing.
+                        Differences alone do not establish statistical significance.</p>
                     </main>
                 </html>'''
 
