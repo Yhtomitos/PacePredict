@@ -50,10 +50,11 @@ def select_models(
         set(
             c
             for name in SCHEMES
+            if name != "context_tree"
             for c in config.get(name, {}).get("components", components)
         )
     )
-    for count in component_grid:
+    for count in (0, *component_grid):
         if count:
             gmm = GaussianMixture(
                 n_components=count,
@@ -66,7 +67,7 @@ def select_models(
             q = gmm.predict_proba(b[:, : len(FEATURES)])
         else:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
-        schemes = SCHEMES
+        schemes = ("gmm_context_tree",) if count else ("context_tree",)
         for scheme in schemes:
             options = config.get(scheme, {})
             if count and count not in options.get("components", components):
