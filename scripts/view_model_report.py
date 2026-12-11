@@ -31,6 +31,15 @@ def render_report(path: Path) -> str:
         if not math.isfinite(mae) or mae < 0:
             raise ValueError("MAE must be finite and nonnegative")
         rows.append((html.escape(str(model)), mae))
+    selected = report.get("validation", {}).get("selected", {})
+    configuration_rows = "".join(
+        "<tr><td>"
+        + name
+        + "</td><td><code>"
+        + html.escape(json.dumps(selected.get(html.unescape(name), {})))
+        + "</code></td></tr>"
+        for name, _ in rows
+    )
     maximum = max(value for _, value in rows) or 1
     height = 100 + len(rows) * 65
     bars, table = [], []
@@ -127,7 +136,10 @@ def render_report(path: Path) -> str:
                         testing partition. Runners (not workouts) may overlap
                         between training and testing. Differences alone do not
                         establish statistical significance.</p>
-                    </main>
+                    <section><h2>Selected model configurations</h2><table>
+<thead><tr><th>model</th><th>Configuration and validation scores</th>
+</tr></thead><tbody>{configuration_rows}</tbody></table></section>
+</main>
                 </html>'''
 
 

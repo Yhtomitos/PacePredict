@@ -161,3 +161,13 @@ selects by internal validation MAE, then evaluates frozen training refits.
 Configuration details show requested grids, selected settings and validation
 errors, plus preprocessing protocol. Existing results remain visible during a
 search. Refresh after completion; no automatic page reload is required.
+
+## Context-tree result and configuration
+
+The comparison runner evaluates KNN, context_tree and gmm_context_tree on
+the same testing rows. The chart and MAE table include every model in the
+current result.json. Selected model configurations are displayed alongside
+validation scores in a dedicated table, including context-tree max_depth
+and min_samples_leaf. Context_tree uses processed workout features and
+missing indicators directly and does not fit a GMM. Run the comparison
+again to refresh results, then refresh the dashboard.

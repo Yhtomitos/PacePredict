@@ -20,7 +20,7 @@ from scripts.models.gmm_tree_data_validation import (  # noqa: E402  # noqa: E40
     experiment_pipeline,
 )
 
-SCHEMES = ("context_tree", "gmm_context_tree", "context_gmm_tree")
+SCHEMES = ("context_tree", "gmm_context_tree")
 TREE_GRID = ((6, 50), (10, 50), (None, 50), (None, 200))
 
 
