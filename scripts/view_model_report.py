@@ -256,7 +256,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             '<form method="post" action="/tune">'
             f'<input type="hidden" name="token" value="{token}">'
             + "".join(fields)
-            + f"<button {disabled}>Run search</button></form></section>"
+            + f"<button {disabled}>Run Models On Set Configurations</button></form></section>"
             + "<section><h2>Configuration Details</h2><pre>"
             + details
             + "</pre></section>"
