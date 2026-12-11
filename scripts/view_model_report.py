@@ -149,6 +149,46 @@ def default_config():
     }
 
 
+def report_config(report):
+    """Seed editable grids from latest saved search or selected settings."""
+    config = default_config()
+    validation = report.get("validation", {})
+    requested = validation.get("search_config") or {}
+    selected = validation.get("selected") or {}
+    for name in config:
+        if name in requested:
+            options = dict(requested[name])
+            if name == "knn":
+                key = (
+                    "neighbours"
+                    if "neighbours" in config[name]
+                    else "neighbors"
+                )
+                values = options.pop("neighbors", options.get("neighbours"))
+                if values is not None:
+                    options[key] = values
+            config[name] = options
+        elif name in selected:
+            settings = selected[name]
+            if name == "knn":
+                key = next(iter(config[name]))
+                value = settings.get("neighbors", settings.get("neighbours"))
+                if value is not None:
+                    config[name] = {key: [value]}
+            else:
+                config[name] = {
+                    "tree_grid": [
+                        [
+                            settings.get("max_depth"),
+                            settings["min_samples_leaf"],
+                        ]
+                    ]
+                }
+                if name != "context_tree":
+                    config[name]["components"] = [settings["components"]]
+    return config
+
+
 def validate_config(config):  # noqa: C901 - validate separate grid types
     """Reject invalid or excessively large dashboard parameter searches."""
     for name, options in config.items():
@@ -227,7 +267,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             "per leaf]; null depth is unlimited. The tree receives only GMM "
             "membership probabilities.",
         }
-        for model, options in default_config().items():
+        for model, options in report_config(report).items():
             fields.append(
                 f'<p><label>{model}<br><textarea name="{model}" '
                 f'rows="4" cols="65">'

@@ -75,3 +75,24 @@ class SnapshotUpdateTests(unittest.TestCase):
         self.assertIn("JSON.stringify(configuration, null, 2)", source)
         self.assertIn("selected: report.validation?.selected", source)
         self.assertIn("if (updateInProgress) return", source)
+
+
+class ReportConfigurationTests(unittest.TestCase):
+    def test_latest_search_and_selected_fallback(self):
+        from scripts.view_model_report import report_config
+
+        config = report_config(
+            {
+                "validation": {
+                    "search_config": {"knn": {"neighbors": [7, 11]}},
+                    "selected": {
+                        "context_tree": {
+                            "max_depth": 4,
+                            "min_samples_leaf": 20,
+                        }
+                    },
+                }
+            }
+        )
+        self.assertIn([7, 11], config["knn"].values())
+        self.assertEqual(config["context_tree"]["tree_grid"], [[4, 20]])
