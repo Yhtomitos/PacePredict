@@ -103,7 +103,7 @@ def compare(
 
 
 def main():
-    """Run the reproducible four-model comparison.
+    """Run the reproducible two-model comparison.
 
     Input: CLI partition paths, seed, and new artifact directory.
     Output: Local report/models and console progress.

@@ -6,23 +6,7 @@
       50
     ]
   },
-  "context_tree": {
-    "tree_grid": [
-      [
-        6,
-        50
-      ],
-      [
-        10,
-        50
-      ],
-      [
-        null,
-        200
-      ]
-    ]
-  },
-  "gmm_tree": {
+  "gmm_context_tree": {
     "components": [
       2,
       4,
@@ -39,12 +23,12 @@
       ]
     ]
   },
-  "context_gmm_tree": {
-    "components": [
-      2,
-      4
-    ],
+  "context_tree": {
     "tree_grid": [
+      [
+        6,
+        50
+      ],
       [
         10,
         50

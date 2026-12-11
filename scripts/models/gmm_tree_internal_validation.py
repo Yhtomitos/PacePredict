@@ -49,7 +49,8 @@ def select_models(
     component_grid = sorted(
         set(
             c
-            for name in SCHEMES[1:]
+            for name in SCHEMES
+            if name != "context_tree"
             for c in config.get(name, {}).get("components", components)
         )
     )
@@ -66,7 +67,7 @@ def select_models(
             q = gmm.predict_proba(b[:, : len(FEATURES)])
         else:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
-        schemes = SCHEMES[1:] if count else SCHEMES[:1]
+        schemes = ("gmm_context_tree",) if count else ("context_tree",)
         for scheme in schemes:
             options = config.get(scheme, {})
             if count and count not in options.get("components", components):

@@ -1,4 +1,4 @@
-"""Compare training-selected KNN and three GMM/decision-tree schemes.
+"""Compare training-selected KNN and GMM-derived context/tree.
 
 Input: Verified allocated training/testing partitions and a new output folder.
 Output: Reproducible validation/test report and locally fitted model bundles.
@@ -25,7 +25,7 @@ TREE_GRID = ((6, 50), (10, 50), (None, 50), (None, 200))
 
 
 def tree_inputs(context: np.ndarray, probabilities: np.ndarray, scheme: str):
-    """Select original context, memberships, or both.
+    """Use only GMM memberships as tree predictors.
 
     Input: Shared preprocessed context and GMM posterior probabilities.
     Output: Design matrix for one decision-tree regressor.
@@ -34,8 +34,6 @@ def tree_inputs(context: np.ndarray, probabilities: np.ndarray, scheme: str):
         return context
     if scheme == "gmm_context_tree":
         return probabilities
-    if scheme == "context_gmm_tree":
-        return np.column_stack((context, probabilities))
     raise ValueError("Unknown tree scheme")
 
 
@@ -43,7 +41,7 @@ def fit_selected(x, y, settings, *, seed=42):
     """Refit frozen choices and common preprocessing on all training rows.
 
     Input: Eligible training arrays and training-only selected settings.
-    Output: Four fitted bundles sharing identical training preprocessing.
+    Output: Two fitted bundles sharing identical training preprocessing.
     """
     preprocess = experiment_pipeline(1).named_steps["preprocess"]
     context = preprocess.fit_transform(x)
