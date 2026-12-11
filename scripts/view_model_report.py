@@ -20,7 +20,9 @@ DEFAULT_REPORT = ROOT / "artifacts/model-comparison-report/result.json"
 def render_report(path: Path) -> str:
     """Read aggregate RMSE values and render an accessible local bar chart."""
     report = json.loads(path.read_text(encoding="utf-8"))
-    metrics = report.get("testing_metrics")
+    metrics = report.get("validation", {}).get("selected") or report.get(
+        "testing_metrics"
+    )
     if not isinstance(metrics, dict) or not metrics:
         raise ValueError("Report must contain nonempty testing_metrics")
     rows = []
@@ -52,7 +54,11 @@ def render_report(path: Path) -> str:
             f'rx="4" fill="#ff4800"/>'
             f'<text x="{250 + width}" y="{y + 21}">{value:.4f}</text>'
         )
-        table.append(f"<tr><td>{name}</td><td>{value:.4f}</td></tr>")
+        table.append(
+            f"<tr><td>{name}</td><td>{value:.4f}</td><td>"
+            + html.escape(json.dumps(metrics[html.unescape(name)]))
+            + "</td></tr>"
+        )
     return f'''<!doctype html><html lang="en">
                     <meta charset="utf-8">
                     <meta name="viewport"
@@ -104,7 +110,7 @@ def render_report(path: Path) -> str:
                     </style>
                     <main>
                         <h1>Model comparison</h1>
-                        <p>Allocated Testing Results · Lower RMSE is Better.</p>
+                        <p>Selected Candidates ? Validation Results · Lower RMSE is Better.</p>
                         <small>Report: {html.escape(path.name)} · Local,
                         Read-Only</small>
                         <section>
@@ -126,7 +132,7 @@ def render_report(path: Path) -> str:
                                 <thead>
                                     <tr>
                                         <th>model</th>
-                                        <th>RMSE (min/mile)</th>
+                                        <th>Validation RMSE (min/mile)</th><th>Selected configuration</th>
                                     </tr>
                                 </thead>
                                 <tbody>{"".join(table)}</tbody>
@@ -302,6 +308,9 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             + "</pre></section>"
         )
         polling = """<script>
+document.querySelector('form').addEventListener('submit', () => {
+  sessionStorage.setItem('awaiting-model-run', 'true');
+});
 let updateInProgress = false;
 async function updateChart() {
   if (updateInProgress) return;
@@ -310,7 +319,17 @@ async function updateChart() {
     const response = await fetch('/report.json', {cache: 'no-store'});
     if (!response.ok) throw new Error('Report unavailable');
     const report = await response.json();
-    const entries = Object.entries(report.testing_metrics);
+    const statusResponse = await fetch('/revision', {cache: 'no-store'});
+    const runStatus = await statusResponse.json();
+    document.querySelector('[role="status"]').textContent = runStatus.message;
+    document.querySelector('button').disabled = runStatus.running;
+    if (sessionStorage.getItem('awaiting-model-run') && !runStatus.running) {
+      sessionStorage.removeItem('awaiting-model-run');
+      window.location.reload();
+      return;
+    }
+    const entries = Object.entries(
+      report.validation?.selected ?? report.testing_metrics);
     const configuration = {
       requested_search: report.validation?.search_config ?? null,
       selection_metric: report.validation?.selection_metric ??
@@ -346,7 +365,7 @@ async function updateChart() {
       element('rect', {x: 240, y, width, height: 32, rx: 4, fill: '#ff4800'});
       element('text', {x: 250 + width, y: y + 21}, value.toFixed(4));
       const row = document.createElement('tr');
-      [name, value.toFixed(4)].forEach(value => {
+      [name, value.toFixed(4), JSON.stringify(values)].forEach(value => {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.appendChild(cell);
@@ -390,8 +409,10 @@ setInterval(updateChart, 2000);
             if self.path == "/revision":
                 payload = json.dumps(
                     {
+                        "running": state["running"],
+                        "message": state["message"],
                         "revision": f"{args.report.stat().st_mtime_ns}:"
-                        f"{state['running']}"
+                        f"{state['running']}",
                     }
                 ).encode("utf-8")
                 self.send_response(200)

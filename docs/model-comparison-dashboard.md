@@ -185,3 +185,11 @@ without browser caching; configuration details update from that same response.
 The live chart and values table now display testing RMSE (min/mile), read
 from `testing_metrics.*.rmse_min_per_mile` in the latest result.json.
 MAE remains available in the report; it is not plotted.
+
+## Selected-candidate display
+
+The first chart and table now display validation RMSE from
+`validation.selected`, together with the selected configurations. These differ
+from held-out testing scores retained under `testing_metrics`. Dashboard runs
+automatically refresh the page once finished and show completion or failure
+status. Existing results remain visible while a run is in progress.

@@ -96,3 +96,30 @@ class ReportConfigurationTests(unittest.TestCase):
         )
         self.assertIn([7, 11], config["knn"].values())
         self.assertEqual(config["context_tree"]["tree_grid"], [[4, 20]])
+
+
+class SelectedCandidateTests(unittest.TestCase):
+    def test_selected_validation_score_is_displayed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "result.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "testing_metrics": {
+                            "context_tree": {"rmse_min_per_mile": 9.0}
+                        },
+                        "validation": {
+                            "selected": {
+                                "context_tree": {
+                                    "rmse_min_per_mile": 2.0,
+                                    "max_depth": 6,
+                                }
+                            }
+                        },
+                    }
+                )
+            )
+            page = render_report(path)
+            self.assertIn("2.0000", page)
+            self.assertNotIn("9.0000", page)
+            self.assertIn("max_depth", page)
