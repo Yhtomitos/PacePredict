@@ -13,13 +13,21 @@ class ReportViewerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.json"
             source = json.dumps(
-                {"testing_metrics": {"<model>": {"mae_min_per_mile": 1.25}}}
+                {
+                    "testing_metrics": {
+                        "<model>": {
+                            "rmse_min_per_mile": 1.25,
+                            "mae_min_per_mile": 0.75,
+                        }
+                    }
+                }
             )
             path.write_text(source)
             page = render_report(path)
             self.assertIn("<th>model</th>", page)
-            self.assertIn("MAE (min/mile)", page)
+            self.assertIn("RMSE (min/mile)", page)
             self.assertIn("1.2500", page)
+            self.assertNotIn("0.7500", page)
             self.assertIn("&lt;model&gt;", page)
             self.assertEqual(path.read_text(), source)
 
@@ -31,7 +39,7 @@ class ReportViewerTests(unittest.TestCase):
                     json.dumps(
                         {
                             "testing_metrics": {
-                                "model": {"mae_min_per_mile": value}
+                                "model": {"rmse_min_per_mile": value}
                             }
                         }
                     )

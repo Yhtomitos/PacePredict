@@ -179,3 +179,9 @@ remain saved for every candidate and testing evaluation. Existing reports keep
 their original selection provenance until a new run completes. The dashboard
 chart and MAE table fetch the latest result.json together every two seconds
 without browser caching; configuration details update from that same response.
+
+## Displayed error metric
+
+The live chart and values table now display testing RMSE (min/mile), read
+from `testing_metrics.*.rmse_min_per_mile` in the latest result.json.
+MAE remains available in the report; it is not plotted.

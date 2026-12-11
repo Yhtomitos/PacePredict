@@ -18,19 +18,19 @@ DEFAULT_REPORT = ROOT / "artifacts/model-comparison-report/result.json"
 
 
 def render_report(path: Path) -> str:
-    """Read aggregate MAE values and render an accessible local bar chart."""
+    """Read aggregate RMSE values and render an accessible local bar chart."""
     report = json.loads(path.read_text(encoding="utf-8"))
     metrics = report.get("testing_metrics")
     if not isinstance(metrics, dict) or not metrics:
         raise ValueError("Report must contain nonempty testing_metrics")
     rows = []
     for model, values in metrics.items():
-        mae = values.get("mae_min_per_mile")
-        if isinstance(mae, bool) or not isinstance(mae, (int, float)):
-            raise ValueError("Each model must have a numeric MAE")
-        if not math.isfinite(mae) or mae < 0:
-            raise ValueError("MAE must be finite and nonnegative")
-        rows.append((html.escape(str(model)), mae))
+        rmse = values.get("rmse_min_per_mile")
+        if isinstance(rmse, bool) or not isinstance(rmse, (int, float)):
+            raise ValueError("Each model must have a numeric RMSE")
+        if not math.isfinite(rmse) or rmse < 0:
+            raise ValueError("RMSE must be finite and nonnegative")
+        rows.append((html.escape(str(model)), rmse))
     selected = report.get("validation", {}).get("selected", {})
     configuration_rows = "".join(
         "<tr><td>"
@@ -104,7 +104,7 @@ def render_report(path: Path) -> str:
                     </style>
                     <main>
                         <h1>Model comparison</h1>
-                        <p>Allocated Testing Results · Lower MAE is Better.</p>
+                        <p>Allocated Testing Results · Lower RMSE is Better.</p>
                         <small>Report: {html.escape(path.name)} · Local,
                         Read-Only</small>
                         <section>
@@ -112,21 +112,21 @@ def render_report(path: Path) -> str:
                             <div class="chart">
                                 <svg viewBox="0 0 760 {height}" role="img"
                                      aria-labelledby="chart-title">
-                                    <title id="chart-title">MAE (min/mile) by
+                                    <title id="chart-title">RMSE (min/mile) by
                                     model</title>
                                     <text x="10" y="18">Model</text>
                                     {"".join(bars)}
                                     <line x1="240" y1="25" x2="240"
                                           y2="{height - 55}" stroke="#d4d2cf"/>
                                     <text x="430" y="{height - 30}">
-                                    MAE (min/mile)</text>
+                                    RMSE (min/mile)</text>
                                 </svg>
                             </div>
                             <table>
                                 <thead>
                                     <tr>
                                         <th>model</th>
-                                        <th>MAE (min/mile)</th>
+                                        <th>RMSE (min/mile)</th>
                                     </tr>
                                 </thead>
                                 <tbody>{"".join(table)}</tbody>
@@ -279,16 +279,16 @@ async function updateChart() {
       protocol: report.protocol ?? null
     };
     if (!entries.every(([, values]) =>
-        Number.isFinite(values.mae_min_per_mile))) {
+        Number.isFinite(values.rmse_min_per_mile))) {
       throw new Error('Invalid report metrics');
     }
-    const maximum = Math.max(...entries.map(([, v]) => v.mae_min_per_mile), 1);
+    const maximum = Math.max(...entries.map(([, v]) => v.rmse_min_per_mile), 1);
     const svg = document.querySelector('svg');
     const ns = 'http://www.w3.org/2000/svg';
     const height = 100 + entries.length * 65;
     svg.replaceChildren();
     svg.setAttribute('viewBox', `0 0 760 ${height}`);
-    svg.setAttribute('aria-label', 'MAE (min/mile) by model');
+    svg.setAttribute('aria-label', 'RMSE (min/mile) by model');
     function element(tag, attributes, text) {
       const node = document.createElementNS(ns, tag);
       Object.entries(attributes).forEach(([k, v]) => node.setAttribute(k, v));
@@ -299,7 +299,7 @@ async function updateChart() {
     const tbody = document.querySelector('table tbody');
     tbody.replaceChildren();
     entries.forEach(([name, values], i) => {
-      const value = values.mae_min_per_mile;
+      const value = values.rmse_min_per_mile;
       const y = 35 + i * 65;
       const width = value / maximum * 380;
       element('text', {x: 225, y: y + 21, 'text-anchor': 'end'}, name);
@@ -314,7 +314,7 @@ async function updateChart() {
       tbody.appendChild(row);
     });
     element('text', {x: 240, y: height - 30}, '0');
-    element('text', {x: 430, y: height - 8}, 'MAE (min/mile)');
+    element('text', {x: 430, y: height - 8}, 'RMSE (min/mile)');
     document.getElementById('configuration-details').textContent =
       JSON.stringify(configuration, null, 2);
   } catch (error) {
