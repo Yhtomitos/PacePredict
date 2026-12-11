@@ -174,3 +174,35 @@ selects by internal validation MAE, then evaluates frozen training refits.
 Configuration details show requested grids, selected settings and validation
 errors, plus preprocessing protocol. Existing results remain visible during a
 search. Refresh after completion; no automatic page reload is required.
+
+## Context-tree result and configuration
+
+The comparison runner evaluates KNN, context_tree and gmm_context_tree on
+the same testing rows. The chart and MAE table include every model in the
+current result.json. Selected model configurations are displayed alongside
+validation scores in a dedicated table, including context-tree max_depth
+and min_samples_leaf. Context_tree uses processed workout features and
+missing indicators directly and does not fit a GMM. Run the comparison
+again to refresh results, then refresh the dashboard.
+
+## RMSE selection
+
+Candidates are now selected by lowest internal validation RMSE. MAE and RMSE
+remain saved for every candidate and testing evaluation. Existing reports keep
+their original selection provenance until a new run completes. The dashboard
+chart and MAE table fetch the latest result.json together every two seconds
+without browser caching; configuration details update from that same response.
+
+## Displayed error metric
+
+The live chart and values table now display testing RMSE (min/mile), read
+from `testing_metrics.*.rmse_min_per_mile` in the latest result.json.
+MAE remains available in the report; it is not plotted.
+
+## Selected-candidate display
+
+The first chart and table now display validation RMSE from
+`validation.selected`, together with the selected configurations. These differ
+from held-out testing scores retained under `testing_metrics`. Dashboard runs
+automatically refresh the page once finished and show completion or failure
+status. Existing results remain visible while a run is in progress.

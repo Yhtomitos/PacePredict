@@ -67,12 +67,14 @@ class ProcessorIOTests(unittest.TestCase):
         source, output = self.root / "source", self.root / "output"
         source.write_bytes(b"new")
         output.write_bytes(b"existing")
-        with patch(
-            "scripts.endomondo_process_dataset.shutil.copyfileobj",
-            side_effect=OSError("copy failed"),
+        with (
+            patch(
+                "scripts.endomondo_process_dataset.shutil.copyfileobj",
+                side_effect=OSError("copy failed"),
+            ),
+            self.assertRaises(OSError),
         ):
-            with self.assertRaises(OSError):
-                publish_file(source, output)
+            publish_file(source, output)
         self.assertEqual(output.read_bytes(), b"existing")
         self.assertFalse(list(self.root.glob(".*.tmp")))
 
@@ -89,11 +91,11 @@ class ProcessorIOTests(unittest.TestCase):
         self.assertEqual(hr["calories"], 1)
 
     def test_cli_routes_raw_defaults(self):
-        with patch("sys.argv", ["processor", "--summary-only"]):
-            with patch(
-                "scripts.endomondo_process_dataset.build_from_raw"
-            ) as build:
-                main()
+        with (
+            patch("sys.argv", ["processor", "--summary-only"]),
+            patch("scripts.endomondo_process_dataset.build_from_raw") as build,
+        ):
+            main()
         hr, meta, output = build.call_args.args
         self.assertEqual(hr.name, "endomondoHR.json.gzip")
         self.assertEqual(meta.name, "endomondoMeta.json.gzip")

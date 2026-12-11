@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.models.knn_data_validation import (  # noqa: E402
+from scripts.models.knn_data_validation import (  # noqa: E402 - direct-script path bootstrap
     DEFAULT_TRAINING,
     load_training,
 )
-from scripts.models.knn_pace_model import (  # noqa: E402
+from scripts.models.knn_pace_model import (  # noqa: E402 - direct-script path bootstrap
     make_pipeline,
     regression_metrics,
 )
@@ -57,10 +57,11 @@ def validate_knn(
         )
     best = min(
         scores,
-        key=lambda result: (result["mae_min_per_mile"], result["neighbors"]),
+        key=lambda result: (result["rmse_min_per_mile"], result["neighbors"]),
     )
     return {
         "scheme": "80/20 training-only holdout",
+        "selection_metric": "rmse_min_per_mile",
         "seed": seed,
         "data": data,
         "fitting_records": len(y_fit),

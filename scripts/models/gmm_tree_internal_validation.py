@@ -89,12 +89,13 @@ def select_models(
                 )
     return {
         "search_config": config,
+        "selection_metric": "rmse_min_per_mile",
         "seed": seed,
         "fitting_records": len(fit_ids),
         "validation_records": len(val_ids),
         "candidates": scores,
         "selected": {
-            name: min(rows, key=lambda row: row["mae_min_per_mile"])
+            name: min(rows, key=lambda row: row["rmse_min_per_mile"])
             for name, rows in scores.items()
         },
     }
