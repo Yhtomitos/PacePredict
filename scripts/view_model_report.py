@@ -114,7 +114,7 @@ def render_report(path: Path) -> str:
                         <small>Report: {html.escape(path.name)} · Local,
                         Read-Only</small>
                         <section>
-                            <h2>Mean Absolute Error</h2>
+                            <h2>Selected Candidates by Lowest RSME</h2>
                             <div class="chart">
                                 <svg viewBox="0 0 760 {height}" role="img"
                                      aria-labelledby="chart-title">
