@@ -257,17 +257,29 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             f'<input type="hidden" name="token" value="{token}">'
             + "".join(fields)
             + f"<button {disabled}>Run Models On Set Configurations</button></form></section>"
-            + "<section><h2>Configuration Details</h2><pre>"
+            + "<section><h2>Configuration Details</h2><pre id='configuration-details'>"
             + details
             + "</pre></section>"
         )
         polling = """<script>
+let updateInProgress = false;
 async function updateChart() {
+  if (updateInProgress) return;
+  updateInProgress = true;
   try {
     const response = await fetch('/report.json', {cache: 'no-store'});
     if (!response.ok) throw new Error('Report unavailable');
     const report = await response.json();
     const entries = Object.entries(report.testing_metrics);
+    const configuration = {
+      requested_search: report.validation?.search_config ?? null,
+      selected: report.validation?.selected ?? null,
+      protocol: report.protocol ?? null
+    };
+    if (!entries.every(([, values]) =>
+        Number.isFinite(values.mae_min_per_mile))) {
+      throw new Error('Invalid report metrics');
+    }
     const maximum = Math.max(...entries.map(([, v]) => v.mae_min_per_mile), 1);
     const svg = document.querySelector('svg');
     const ns = 'http://www.w3.org/2000/svg';
@@ -301,9 +313,13 @@ async function updateChart() {
     });
     element('text', {x: 240, y: height - 30}, '0');
     element('text', {x: 430, y: height - 8}, 'MAE (min/mile)');
+    document.getElementById('configuration-details').textContent =
+      JSON.stringify(configuration, null, 2);
   } catch (error) {
     document.querySelector('[role="status"]').textContent =
       'Latest report unavailable; showing last successfully loaded results.';
+  } finally {
+    updateInProgress = false;
   }
 }
 updateChart();

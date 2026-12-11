@@ -55,3 +55,15 @@ class TuningTests(unittest.TestCase):
                 validate_config({"knn": options})
         with self.assertRaises(ValueError):
             validate_config({"gmm_tree": {"tree_grid": [[-1, 2]]}})
+
+
+class SnapshotUpdateTests(unittest.TestCase):
+    def test_chart_and_configuration_share_poll_response(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "scripts/view_model_report.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("id='configuration-details'", source)
+        self.assertIn("JSON.stringify(configuration, null, 2)", source)
+        self.assertIn("selected: report.validation?.selected", source)
+        self.assertIn("if (updateInProgress) return", source)
