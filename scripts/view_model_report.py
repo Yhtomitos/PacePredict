@@ -217,7 +217,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         fields = []
         descriptions = {
             "knn": "neighbours: number of similar training workouts used to "
-            "estimate pace. Number resulting in lowest validation MAE "
+            "estimate pace. Number resulting in lowest validation RMSE "
             "is selected.",
             "context_tree": "tree_grid: candidate [maximum depth, minimum "
             "samples per leaf] pairs. null depth is unlimited. Uses processed "
@@ -250,8 +250,8 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         controls = (
             "<section><h2>Tune Models Parameters</h2>"
             "<p>Lists contain candidate values to try. "
-            "Lower validation MAE selects the configuration. "
-            "Testing MAE is not used for selection. Refresh for progress.</p>"
+            "Lower validation RMSE selects the configuration. "
+            "Testing errors are not used for selection. Refresh for progress.</p>"
             f'<p role="status">{html.escape(state["message"])}</p>'
             '<form method="post" action="/tune">'
             f'<input type="hidden" name="token" value="{token}">'
@@ -273,6 +273,8 @@ async function updateChart() {
     const entries = Object.entries(report.testing_metrics);
     const configuration = {
       requested_search: report.validation?.search_config ?? null,
+      selection_metric: report.validation?.selection_metric ??
+        "Not recorded (historical run)",
       selected: report.validation?.selected ?? null,
       protocol: report.protocol ?? null
     };

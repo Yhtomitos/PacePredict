@@ -57,10 +57,11 @@ def validate_knn(
         )
     best = min(
         scores,
-        key=lambda result: (result["mae_min_per_mile"], result["neighbors"]),
+        key=lambda result: (result["rmse_min_per_mile"], result["neighbors"]),
     )
     return {
         "scheme": "80/20 training-only holdout",
+        "selection_metric": "rmse_min_per_mile",
         "seed": seed,
         "data": data,
         "fitting_records": len(y_fit),

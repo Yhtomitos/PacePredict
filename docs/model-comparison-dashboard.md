@@ -171,3 +171,11 @@ validation scores in a dedicated table, including context-tree max_depth
 and min_samples_leaf. Context_tree uses processed workout features and
 missing indicators directly and does not fit a GMM. Run the comparison
 again to refresh results, then refresh the dashboard.
+
+## RMSE selection
+
+Candidates are now selected by lowest internal validation RMSE. MAE and RMSE
+remain saved for every candidate and testing evaluation. Existing reports keep
+their original selection provenance until a new run completes. The dashboard
+chart and MAE table fetch the latest result.json together every two seconds
+without browser caching; configuration details update from that same response.
