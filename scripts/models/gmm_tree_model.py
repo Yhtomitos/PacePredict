@@ -20,7 +20,7 @@ from scripts.models.gmm_tree_data_validation import (  # noqa: E402  # noqa: E40
     experiment_pipeline,
 )
 
-SCHEMES = ("context_tree", "gmm_tree", "context_gmm_tree")
+SCHEMES = ("context_tree", "gmm_context_tree", "context_gmm_tree")
 TREE_GRID = ((6, 50), (10, 50), (None, 50), (None, 200))
 
 
@@ -32,7 +32,7 @@ def tree_inputs(context: np.ndarray, probabilities: np.ndarray, scheme: str):
     """
     if scheme == "context_tree":
         return context
-    if scheme == "gmm_tree":
+    if scheme == "gmm_context_tree":
         return probabilities
     if scheme == "context_gmm_tree":
         return np.column_stack((context, probabilities))

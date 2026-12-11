@@ -135,6 +135,7 @@ def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
         "knn": {"neighbours": [15, 25, 50]},
+        "context_tree": {"tree_grid": [[6, 50], [10, 50]]},
         "gmm_context_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
     }
 
@@ -209,6 +210,9 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             "knn": "neighbours: number of similar training workouts used to "
             "estimate pace. Number resulting in lowest validation MAE "
             "is selected.",
+            "context_tree": "tree_grid: candidate [maximum depth, minimum "
+            "samples per leaf] pairs. null depth is unlimited. Uses processed "
+            "workout features and missing flags directly, without GMM.",
             "gmm_context_tree": "components: candidate numbers of Gaussian "
             "context groups. tree_grid uses [maximum depth, minimum samples "
             "per leaf]; null depth is unlimited. The tree receives only GMM "
