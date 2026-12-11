@@ -18,7 +18,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.endomondo_process_dataset import (  # noqa: E402
+from scripts.endomondo_process_dataset import (  # noqa: E402 - CLI bootstrap
     era5_humidity,
     retry_delay,
     sha256,

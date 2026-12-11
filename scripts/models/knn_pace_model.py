@@ -28,14 +28,14 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.endomondo_process_dataset import (  # noqa: E402
+from scripts.endomondo_process_dataset import (  # noqa: E402 - direct-script path bootstrap
     publish_file,
     sha256,
     status,
     summary_rows,
     verified_summary,
 )
-from scripts.models.knn_data_validation import (  # noqa: E402
+from scripts.models.knn_data_validation import (  # noqa: E402 - direct-script path bootstrap
     DEFAULT_TRAINING,
     FEATURES,
     TARGET,

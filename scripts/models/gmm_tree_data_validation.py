@@ -16,10 +16,10 @@ from scripts.models.knn_pace_model import make_pipeline
 __all__ = [
     "DEFAULT_TRAINING",
     "FEATURES",
-    "load_partition",
-    "load_training",
     "SkewPowerTransformer",
     "experiment_pipeline",
+    "load_partition",
+    "load_training",
 ]
 
 

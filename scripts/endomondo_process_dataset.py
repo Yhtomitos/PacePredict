@@ -141,15 +141,17 @@ def gzip_output(path: Path) -> Iterator[gzip.GzipFile]:
     Input: New staging path.
     Output: Writable binary gzip stream.
     """
-    with path.open("xb") as raw:
-        with gzip.GzipFile(
+    with (
+        path.open("xb") as raw,
+        gzip.GzipFile(
             filename="",
             mode="wb",
             fileobj=raw,
             mtime=0,
             compresslevel=6,
-        ) as stream:
-            yield stream
+        ) as stream,
+    ):
+        yield stream
 
 
 def encoded(value: Any) -> bytes:

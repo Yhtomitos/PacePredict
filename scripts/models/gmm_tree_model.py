@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.models.gmm_tree_data_validation import (  # noqa: E402  # noqa: E402
+from scripts.models.gmm_tree_data_validation import (  # noqa: E402 - direct-script path bootstrap
     FEATURES,
     experiment_pipeline,
 )
