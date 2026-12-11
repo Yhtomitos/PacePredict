@@ -371,7 +371,7 @@ async function updateChart() {
   }
 }
 updateChart();
-setInterval(updateChart, 2000);
+setInterval(updateChart, 5000);
 </script>"""
         return page.replace("</main>", controls + polling + "</main>").encode(
             "utf-8"
