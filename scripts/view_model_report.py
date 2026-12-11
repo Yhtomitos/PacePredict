@@ -33,15 +33,6 @@ def render_report(path: Path) -> str:
         if not math.isfinite(rmse) or rmse < 0:
             raise ValueError("RMSE must be finite and nonnegative")
         rows.append((html.escape(str(model)), rmse))
-    selected = report.get("validation", {}).get("selected", {})
-    configuration_rows = "".join(
-        "<tr><td>"
-        + name
-        + "</td><td><code>"
-        + html.escape(json.dumps(selected.get(html.unescape(name), {})))
-        + "</code></td></tr>"
-        for name, _ in rows
-    )
     maximum = max(value for _, value in rows) or 1
     height = 100 + len(rows) * 65
     bars, table = [], []
@@ -54,11 +45,7 @@ def render_report(path: Path) -> str:
             f'rx="4" fill="#ff4800"/>'
             f'<text x="{250 + width}" y="{y + 21}">{value:.4f}</text>'
         )
-        table.append(
-            f"<tr><td>{name}</td><td>{value:.4f}</td><td>"
-            + html.escape(json.dumps(metrics[html.unescape(name)]))
-            + "</td></tr>"
-        )
+        table.append(f"<tr><td>{name}</td><td>{value:.4f}</td></tr>")
     return f'''<!doctype html><html lang="en">
                     <meta charset="utf-8">
                     <meta name="viewport"
@@ -109,7 +96,7 @@ def render_report(path: Path) -> str:
                         }} small {{ color:#d4d2cf }}
                     </style>
                     <main>
-                        <h1>Model comparison</h1>
+                        <h1>Model Comparison</h1>
                         <p>Selected Candidates ? Validation Results · Lower RMSE is Better.</p>
                         <small>Report: {html.escape(path.name)} · Local,
                         Read-Only</small>
@@ -132,7 +119,7 @@ def render_report(path: Path) -> str:
                                 <thead>
                                     <tr>
                                         <th>model</th>
-                                        <th>Validation RMSE (min/mile)</th><th>Selected configuration</th>
+                                        <th>Validation RMSE (min/mile)</th>
                                     </tr>
                                 </thead>
                                 <tbody>{"".join(table)}</tbody>
@@ -319,6 +306,15 @@ async function updateChart() {
     const response = await fetch('/report.json', {cache: 'no-store'});
     if (!response.ok) throw new Error('Report unavailable');
     const report = await response.json();
+    const statusResponse = await fetch('/revision', {cache: 'no-store'});
+    const runStatus = await statusResponse.json();
+    document.querySelector('[role="status"]').textContent = runStatus.message;
+    document.querySelector('button').disabled = runStatus.running;
+    if (sessionStorage.getItem('awaiting-model-run') && !runStatus.running) {
+      sessionStorage.removeItem('awaiting-model-run');
+      window.location.reload();
+      return;
+    }
     const entries = Object.entries(
       report.validation?.selected ?? report.testing_metrics);
     const configuration = {
@@ -346,7 +342,7 @@ async function updateChart() {
       svg.appendChild(node);
     }
     element('text', {x: 10, y: 18}, 'model');
-    const tbody = document.querySelector('#model-results tbody');
+    const tbody = document.querySelector('table tbody');
     tbody.replaceChildren();
     entries.forEach(([name, values], i) => {
       const value = values.rmse_min_per_mile;
@@ -356,7 +352,7 @@ async function updateChart() {
       element('rect', {x: 240, y, width, height: 32, rx: 4, fill: '#ff4800'});
       element('text', {x: 250 + width, y: y + 21}, value.toFixed(4));
       const row = document.createElement('tr');
-      [name, value.toFixed(4), JSON.stringify(values)].forEach(value => {
+      [name, value.toFixed(4)].forEach(value => {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.appendChild(cell);
@@ -367,18 +363,6 @@ async function updateChart() {
     element('text', {x: 430, y: height - 8}, 'RMSE (min/mile)');
     document.getElementById('configuration-details').textContent =
       JSON.stringify(configuration, null, 2);
-    // Status failures must not prevent report rendering.
-    try {
-    const statusResponse = await fetch('/revision', {cache: 'no-store'});
-    const runStatus = await statusResponse.json();
-    document.querySelector('[role="status"]').textContent = runStatus.message;
-    document.querySelector('button').disabled = runStatus.running;
-    if (sessionStorage.getItem('awaiting-model-run') && !runStatus.running) {
-      sessionStorage.removeItem('awaiting-model-run');
-      window.location.reload();
-      return;
-    }
-    } catch (_) { /* Report stays current even if status is unavailable. */ }
   } catch (error) {
     document.querySelector('[role="status"]').textContent =
       'Latest report unavailable; showing last successfully loaded results.';

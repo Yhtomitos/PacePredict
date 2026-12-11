@@ -122,4 +122,5 @@ class SelectedCandidateTests(unittest.TestCase):
             page = render_report(path)
             self.assertIn("2.0000", page)
             self.assertNotIn("9.0000", page)
-            self.assertIn("max_depth", page)
+            self.assertNotIn("max_depth", page)
+            self.assertEqual(page.count("<td>"), 2)
