@@ -128,7 +128,7 @@ def render_report(path: Path) -> str:
                                     RMSE (min/mile)</text>
                                 </svg>
                             </div>
-                            <table>
+                            <table id="model-results">
                                 <thead>
                                     <tr>
                                         <th>model</th>
@@ -319,15 +319,6 @@ async function updateChart() {
     const response = await fetch('/report.json', {cache: 'no-store'});
     if (!response.ok) throw new Error('Report unavailable');
     const report = await response.json();
-    const statusResponse = await fetch('/revision', {cache: 'no-store'});
-    const runStatus = await statusResponse.json();
-    document.querySelector('[role="status"]').textContent = runStatus.message;
-    document.querySelector('button').disabled = runStatus.running;
-    if (sessionStorage.getItem('awaiting-model-run') && !runStatus.running) {
-      sessionStorage.removeItem('awaiting-model-run');
-      window.location.reload();
-      return;
-    }
     const entries = Object.entries(
       report.validation?.selected ?? report.testing_metrics);
     const configuration = {
@@ -355,7 +346,7 @@ async function updateChart() {
       svg.appendChild(node);
     }
     element('text', {x: 10, y: 18}, 'model');
-    const tbody = document.querySelector('table tbody');
+    const tbody = document.querySelector('#model-results tbody');
     tbody.replaceChildren();
     entries.forEach(([name, values], i) => {
       const value = values.rmse_min_per_mile;
@@ -376,6 +367,18 @@ async function updateChart() {
     element('text', {x: 430, y: height - 8}, 'RMSE (min/mile)');
     document.getElementById('configuration-details').textContent =
       JSON.stringify(configuration, null, 2);
+    // Status failures must not prevent report rendering.
+    try {
+    const statusResponse = await fetch('/revision', {cache: 'no-store'});
+    const runStatus = await statusResponse.json();
+    document.querySelector('[role="status"]').textContent = runStatus.message;
+    document.querySelector('button').disabled = runStatus.running;
+    if (sessionStorage.getItem('awaiting-model-run') && !runStatus.running) {
+      sessionStorage.removeItem('awaiting-model-run');
+      window.location.reload();
+      return;
+    }
+    } catch (_) { /* Report stays current even if status is unavailable. */ }
   } catch (error) {
     document.querySelector('[role="status"]').textContent =
       'Latest report unavailable; showing last successfully loaded results.';
