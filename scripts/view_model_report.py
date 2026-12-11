@@ -261,33 +261,74 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             + details
             + "</pre></section>"
         )
-        revision = f"{args.report.stat().st_mtime_ns}:{state['running']}"
         polling = """<script>
-const initialRevision = REVISION;
-let edited = false;
-document.querySelectorAll('textarea').forEach(input => {
-  input.addEventListener('input', () => { edited = true; });
-});
-setInterval(async () => {
+async function updateChart() {
   try {
-    const response = await fetch('/revision', {cache: 'no-store'});
-    const next = await response.json();
-    if (next.revision !== initialRevision) {
-      if (!edited) { window.location.reload(); }
-      else {
-        document.querySelector('[role="status"]').textContent =
-          'Status or results changed. Refresh to view; your edits are unsaved.';
-      }
+    const response = await fetch('/report.json', {cache: 'no-store'});
+    if (!response.ok) throw new Error('Report unavailable');
+    const report = await response.json();
+    const entries = Object.entries(report.testing_metrics);
+    const maximum = Math.max(...entries.map(([, v]) => v.mae_min_per_mile), 1);
+    const svg = document.querySelector('svg');
+    const ns = 'http://www.w3.org/2000/svg';
+    const height = 100 + entries.length * 65;
+    svg.replaceChildren();
+    svg.setAttribute('viewBox', `0 0 760 ${height}`);
+    svg.setAttribute('aria-label', 'MAE (min/mile) by model');
+    function element(tag, attributes, text) {
+      const node = document.createElementNS(ns, tag);
+      Object.entries(attributes).forEach(([k, v]) => node.setAttribute(k, v));
+      if (text !== undefined) node.textContent = text;
+      svg.appendChild(node);
     }
-  } catch (_) { /* Keep the current report visible while disconnected. */ }
-}, 2000);
-</script>""".replace("REVISION", json.dumps(revision))
+    element('text', {x: 10, y: 18}, 'model');
+    const tbody = document.querySelector('table tbody');
+    tbody.replaceChildren();
+    entries.forEach(([name, values], i) => {
+      const value = values.mae_min_per_mile;
+      const y = 35 + i * 65;
+      const width = value / maximum * 380;
+      element('text', {x: 225, y: y + 21, 'text-anchor': 'end'}, name);
+      element('rect', {x: 240, y, width, height: 32, rx: 4, fill: '#ff4800'});
+      element('text', {x: 250 + width, y: y + 21}, value.toFixed(4));
+      const row = document.createElement('tr');
+      [name, value.toFixed(4)].forEach(value => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      tbody.appendChild(row);
+    });
+    element('text', {x: 240, y: height - 30}, '0');
+    element('text', {x: 430, y: height - 8}, 'MAE (min/mile)');
+  } catch (error) {
+    document.querySelector('[role="status"]').textContent =
+      'Latest report unavailable; showing last successfully loaded results.';
+  }
+}
+updateChart();
+setInterval(updateChart, 2000);
+</script>"""
         return page.replace("</main>", controls + polling + "</main>").encode(
             "utf-8"
         )
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/report.json":
+                try:
+                    payload = args.report.read_bytes()
+                    json.loads(payload)
+                except (OSError, ValueError):
+                    self.send_error(503, "Report unavailable")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             if self.path == "/revision":
                 payload = json.dumps(
                     {
