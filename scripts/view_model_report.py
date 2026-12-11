@@ -136,10 +136,7 @@ def render_report(path: Path) -> str:
                         testing partition. Runners (not workouts) may overlap
                         between training and testing. Differences alone do not
                         establish statistical significance.</p>
-                    <section><h2>Selected model configurations</h2><table>
-<thead><tr><th>model</th><th>Configuration and validation scores</th>
-</tr></thead><tbody>{configuration_rows}</tbody></table></section>
-</main>
+                    </main>
                 </html>'''
 
 
@@ -251,7 +248,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
         )
         disabled = "disabled" if state["running"] else ""
         controls = (
-            "<section><h2>Tune models independently</h2>"
+            "<section><h2>Tune Models Parameters</h2>"
             "<p>Lists contain candidate values to try. "
             "Lower validation MAE selects the configuration. "
             "Testing MAE is not used for selection. Refresh for progress.</p>"
@@ -260,7 +257,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             f'<input type="hidden" name="token" value="{token}">'
             + "".join(fields)
             + f"<button {disabled}>Run search</button></form></section>"
-            + "<section><h2>Configuration details</h2><pre>"
+            + "<section><h2>Configuration Details</h2><pre>"
             + details
             + "</pre></section>"
         )
@@ -314,7 +311,7 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             self.end_headers()
 
     server = HTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Read-only report viewer: http://127.0.0.1:{args.port}", flush=True)
+    print(f"Model Report Dashboard Viewer: http://127.0.0.1:{args.port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
