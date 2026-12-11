@@ -261,16 +261,54 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             + details
             + "</pre></section>"
         )
-        return page.replace("</main>", controls + "</main>").encode("utf-8")
+        revision = f"{args.report.stat().st_mtime_ns}:{state['running']}"
+        polling = """<script>
+const initialRevision = REVISION;
+let edited = false;
+document.querySelectorAll('textarea').forEach(input => {
+  input.addEventListener('input', () => { edited = true; });
+});
+setInterval(async () => {
+  try {
+    const response = await fetch('/revision', {cache: 'no-store'});
+    const next = await response.json();
+    if (next.revision !== initialRevision) {
+      if (!edited) { window.location.reload(); }
+      else {
+        document.querySelector('[role="status"]').textContent =
+          'Status or results changed. Refresh to view; your edits are unsaved.';
+      }
+    }
+  } catch (_) { /* Keep the current report visible while disconnected. */ }
+}, 2000);
+</script>""".replace("REVISION", json.dumps(revision))
+        return page.replace("</main>", controls + polling + "</main>").encode(
+            "utf-8"
+        )
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path == "/revision":
+                payload = json.dumps(
+                    {
+                        "revision": f"{args.report.stat().st_mtime_ns}:"
+                        f"{state['running']}"
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             if self.path not in {"/", "/index.html"}:
                 self.send_error(404)
                 return
             page = page_content()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(page)))
             self.end_headers()
             self.wfile.write(page)
@@ -311,7 +349,10 @@ def main() -> None:  # noqa: C901 - local HTTP routes and worker lifecycle
             self.end_headers()
 
     server = HTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Model Report Dashboard Viewer: http://127.0.0.1:{args.port}", flush=True)
+    print(
+        f"Model Report Dashboard Viewer: http://127.0.0.1:{args.port}",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
