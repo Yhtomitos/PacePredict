@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-import matplotlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +33,7 @@ def main():
 
     matplotlib.use("Agg")
 
-    import matplotlib.pyplot as plt
+    from matplotlib import pyplot as plt
     import numpy as np
 
     _, pace, counts = load_training(args.training)
