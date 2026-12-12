@@ -33,8 +33,8 @@ def main():
 
     matplotlib.use("Agg")
 
-    from matplotlib import pyplot as plt
     import numpy as np
+    from matplotlib import pyplot as plt
 
     _, pace, counts = load_training(args.training)
 
