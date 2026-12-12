@@ -23,12 +23,12 @@
       ]
     ]
   },
-  "context_gmm_tree": {
-    "components": [
-      2,
-      4
-    ],
+  "context_tree": {
     "tree_grid": [
+      [
+        6,
+        50
+      ],
       [
         10,
         50

@@ -200,6 +200,8 @@ def validate_tree_grid(options):
 
 def validate_config(config):
     """Reject invalid or excessively large dashboard parameter searches."""
+    if set(config) - {"knn", "context_tree", "gmm_context_tree"}:
+        raise ValueError("Unknown model name")
     for name, options in config.items():
         allowed = (
             {"neighbours"} if name == "knn" else {"tree_grid", "components"}

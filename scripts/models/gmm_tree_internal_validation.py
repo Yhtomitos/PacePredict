@@ -66,7 +66,7 @@ def select_models(
             q = gmm.predict_proba(b[:, : len(FEATURES)])
         else:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
-        schemes = SCHEMES
+        schemes = SCHEMES[1:] if count else SCHEMES[:1]
         for scheme in schemes:
             options = config.get(scheme, {})
             if count and count not in options.get("components", components):

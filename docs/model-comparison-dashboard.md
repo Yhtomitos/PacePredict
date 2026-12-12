@@ -1,3 +1,16 @@
+> Context-only baseline restored: the supported comparison now includes KNN,
+> `context_tree` (original processed features plus missing flags), and
+> `gmm_context_tree` (GMM probabilities only). Context-only tree routing is
+> restored from commit `6742a66`. All three share the same preprocessing and
+> internal fitting/validation split; context_tree does not fit a GMM.
+> Old two-model descriptions below are superseded by this contract.
+
+> Current supported comparison: KNN versus `gmm_context_tree` only.
+> The latter fits a GMM on preprocessed continuous workout features and feeds
+> only its membership probabilities to one decision-tree regressor. Original
+> context-only and context-plus-membership trees are retired. Earlier multi-model
+> comparisons below are historical, not the current dashboard contract.
+
 # Local read-only model report viewer
 
 Run from the repository root:
