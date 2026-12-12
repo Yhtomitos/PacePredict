@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from sklearn.dummy import DummyRegressor
 from sklearn.mixture import GaussianMixture
 from sklearn.tree import DecisionTreeRegressor
 
@@ -20,7 +21,7 @@ from scripts.models.gmm_tree_data_validation import (  # noqa: E402 - direct-scr
     experiment_pipeline,
 )
 
-SCHEMES = ("context_tree", "gmm_context_tree")
+SCHEMES = ("dummy_mean", "gmm_context_tree")
 TREE_GRID = ((6, 50), (10, 50), (None, 50), (None, 200))
 
 
@@ -30,7 +31,7 @@ def tree_inputs(context: np.ndarray, probabilities: np.ndarray, scheme: str):
     Input: Shared preprocessed context and GMM posterior probabilities.
     Output: Design matrix for one decision-tree regressor.
     """
-    if scheme == "context_tree":
+    if scheme == "dummy_mean":
         return context
     if scheme == "gmm_context_tree":
         return probabilities
@@ -52,6 +53,9 @@ def fit_selected(x, y, settings, *, seed=42):
             regressor = experiment_pipeline(config["neighbors"]).named_steps[
                 "knn"
             ]
+            design = context
+        elif name == "dummy_mean":
+            regressor = DummyRegressor(strategy="mean")
             design = context
         else:
             probabilities = np.empty((len(x), 0))
@@ -87,7 +91,7 @@ def predict_bundle(bundle, x):
     Output: Pace predictions without fitting any estimator.
     """
     context = bundle["preprocess"].transform(x)
-    if bundle["scheme"] == "knn":
+    if bundle["scheme"] in {"knn", "dummy_mean"}:
         return bundle["regressor"].predict(context)
     gmm = bundle["gmm"]
     probabilities = (

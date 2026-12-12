@@ -95,7 +95,7 @@ class ReportConfigurationTests(unittest.TestCase):
             }
         )
         self.assertIn([7, 11], config["knn"].values())
-        self.assertEqual(config["context_tree"]["tree_grid"], [[4, 20]])
+        self.assertEqual(config["dummy_mean"], {})
 
 
 class SelectedCandidateTests(unittest.TestCase):

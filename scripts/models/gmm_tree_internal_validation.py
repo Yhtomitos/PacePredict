@@ -3,6 +3,7 @@
 from typing import Any
 
 import numpy as np
+from sklearn.dummy import DummyRegressor
 from sklearn.mixture import GaussianMixture
 from sklearn.model_selection import train_test_split
 from sklearn.tree import DecisionTreeRegressor
@@ -50,11 +51,18 @@ def select_models(
         set(
             c
             for name in SCHEMES
-            if name != "context_tree"
+            if name != "dummy_mean"
             for c in config.get(name, {}).get("components", components)
         )
     )
-    for count in (0, *component_grid):
+    dummy = DummyRegressor(strategy="mean").fit(a, y[fit_ids])
+    scores["dummy_mean"].append(
+        {
+            "strategy": "mean",
+            **regression_metrics(y[val_ids], dummy.predict(b)),
+        }
+    )
+    for count in component_grid:
         if count:
             gmm = GaussianMixture(
                 n_components=count,
@@ -67,7 +75,7 @@ def select_models(
             q = gmm.predict_proba(b[:, : len(FEATURES)])
         else:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
-        schemes = ("gmm_context_tree",) if count else ("context_tree",)
+        schemes = ("gmm_context_tree",)
         for scheme in schemes:
             options = config.get(scheme, {})
             if count and count not in options.get("components", components):

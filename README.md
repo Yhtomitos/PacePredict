@@ -1,3 +1,8 @@
+> Current baseline: `dummy_mean` replaces context_tree. It uses sklearn
+> DummyRegressor(strategy="mean"), fitted only on training labels. Internal
+> validation uses the internal fitting mean; final testing uses the complete
+> eligible training mean. MAE and RMSE are both retained. No tuning is needed.
+
 > Context-only baseline restored: the supported comparison now includes KNN,
 > `context_tree` (original processed features plus missing flags), and
 > `gmm_context_tree` (GMM probabilities only). Context-only tree routing is
