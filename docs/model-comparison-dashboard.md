@@ -164,7 +164,7 @@ search. Refresh after completion; no automatic page reload is required.
 
 ## Context-tree result and configuration
 
-The comparison runner evaluates KNN, context_tree and gmm_context_tree on
+The comparison runner evaluates KNN, retired context-only baseline and gmm_context_tree on
 the same testing rows. The chart and MAE table include every model in the
 current result.json. Selected model configurations are displayed alongside
 validation scores in a dedicated table, including context-tree max_depth

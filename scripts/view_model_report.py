@@ -138,7 +138,6 @@ def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
         "knn": {"neighbours": [15, 25, 50]},
-        "context_tree": {"tree_grid": [[6, 50], [10, 50]]},
         "gmm_context_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
     }
 
@@ -178,7 +177,7 @@ def report_config(report):
                         ]
                     ]
                 }
-                if name != "context_tree":
+                if "components" in settings:
                     config[name]["components"] = [settings["components"]]
     return config
 
@@ -289,7 +288,11 @@ def create_handler(page_content, args, state, lock, run_search, token):
                 return
             try:
                 config = {
-                    name: json.loads(form[name][0])
+                    name: (
+                        {}
+                        if name in {"dummy_mean", "dummy_model"}
+                        else json.loads(form[name][0])
+                    )
                     for name in default_config()
                 }
                 validate_config(config)
@@ -350,15 +353,14 @@ def main() -> None:
             "knn": "neighbours: number of similar training workouts used to "
             "estimate pace. Number resulting in lowest validation RMSE "
             "is selected.",
-            "context_tree": "tree_grid: candidate [maximum depth, minimum "
-            "samples per leaf] pairs. null depth is unlimited. Uses processed "
-            "workout features and missing flags directly, without GMM.",
             "gmm_context_tree": "components: candidate numbers of Gaussian "
             "context groups. tree_grid uses [maximum depth, minimum samples "
             "per leaf]; null depth is unlimited. The tree receives only GMM "
             "membership probabilities.",
         }
         for model, options in report_config(report).items():
+            if model in {"dummy_mean", "dummy_model"}:
+                continue
             fields.append(
                 f'<p><label>{model}<br><textarea name="{model}" '
                 f'rows="4" cols="65">'

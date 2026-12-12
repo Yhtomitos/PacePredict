@@ -86,7 +86,8 @@ class ReportConfigurationTests(unittest.TestCase):
                 "validation": {
                     "search_config": {"knn": {"neighbors": [7, 11]}},
                     "selected": {
-                        "context_tree": {
+                        "gmm_context_tree": {
+                            "components": 2,
                             "max_depth": 4,
                             "min_samples_leaf": 20,
                         }
@@ -95,7 +96,7 @@ class ReportConfigurationTests(unittest.TestCase):
             }
         )
         self.assertIn([7, 11], config["knn"].values())
-        self.assertEqual(config["context_tree"]["tree_grid"], [[4, 20]])
+        self.assertEqual(config["gmm_context_tree"]["tree_grid"], [[4, 20]])
 
 
 class SelectedCandidateTests(unittest.TestCase):
@@ -106,11 +107,11 @@ class SelectedCandidateTests(unittest.TestCase):
                 json.dumps(
                     {
                         "testing_metrics": {
-                            "context_tree": {"rmse_min_per_mile": 9.0}
+                            "gmm_context_tree": {"rmse_min_per_mile": 9.0}
                         },
                         "validation": {
                             "selected": {
-                                "context_tree": {
+                                "gmm_context_tree": {
                                     "rmse_min_per_mile": 2.0,
                                     "max_depth": 6,
                                 }
