@@ -1,0 +1,2 @@
+# Optional local distribution plots (Python 3.10+).
+matplotlib>=3.7,<4

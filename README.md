@@ -280,3 +280,16 @@ three tree schemes, shared KNN preprocessing, results, and reproduction.
 Run `python scripts/view_model_report.py` and open http://127.0.0.1:8050
 to view the model MAE chart and values table. This reads existing aggregate
 reports only. See the [viewer guide](docs/model-comparison-dashboard.md).
+
+## Pace distribution and dummy baseline
+
+```powershell
+python -m pip install -r tests/tooling/requirements-plotting.txt
+python scripts/plot_pace_distribution.py
+```
+
+The script saves `artifacts/pace-distribution.png`, plotting eligible training
+pace labels (2?60 min/mile) with mean and median markers. No testing data is
+read. Mean is the constant minimizing training RMSE; median minimizes training
+MAE. Skewness alone is not the strategy-selection criterion. The context tree
+is retained until the replacement dummy strategy is chosen.
