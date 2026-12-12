@@ -138,7 +138,7 @@ def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
         "knn": {"neighbours": [15, 25, 50]},
-        "context_tree": {"tree_grid": [[6, 50], [10, 50]]},
+        "dummy_mean": {},
         "gmm_context_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
     }
 
@@ -162,6 +162,8 @@ def report_config(report):
                 if values is not None:
                     options[key] = values
             config[name] = options
+        elif name == "dummy_mean":
+            config[name] = {}
         elif name in selected:
             settings = selected[name]
             if name == "knn":
@@ -178,7 +180,7 @@ def report_config(report):
                         ]
                     ]
                 }
-                if name != "context_tree":
+                if name != "dummy_mean":
                     config[name]["components"] = [settings["components"]]
     return config
 
@@ -201,9 +203,13 @@ def validate_tree_grid(options):
 
 def validate_config(config):
     """Reject invalid or excessively large dashboard parameter searches."""
-    if set(config) - {"knn", "context_tree", "gmm_context_tree"}:
+    if set(config) - {"knn", "dummy_mean", "gmm_context_tree"}:
         raise ValueError("Unknown model name")
     for name, options in config.items():
+        if name == "dummy_mean":
+            if options != {}:
+                raise ValueError("dummy_mean has no tunable parameters")
+            continue
         allowed = (
             {"neighbours"} if name == "knn" else {"tree_grid", "components"}
         )
@@ -352,9 +358,8 @@ def main() -> None:
             "knn": "neighbours: number of similar training workouts used to "
             "estimate pace. Number resulting in lowest validation RMSE "
             "is selected.",
-            "context_tree": "tree_grid: candidate [maximum depth, minimum "
-            "samples per leaf] pairs. null depth is unlimited. Uses processed "
-            "workout features and missing flags directly, without GMM.",
+            "dummy_mean": "Fixed mean baseline: predicts the mean training "
+            "pace for every workout. No tunable parameters; leave {}.",
             "gmm_context_tree": "components: candidate numbers of Gaussian "
             "context groups. tree_grid uses [maximum depth, minimum samples "
             "per leaf]; null depth is unlimited. The tree receives only GMM "
