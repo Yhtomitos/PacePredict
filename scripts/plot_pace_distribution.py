@@ -75,7 +75,7 @@ def main():
 
     ax.set(
         xlabel="Average pace (min/mile)",
-        ylabel="Workout percentage density (% per min/mile)",
+        ylabel="Percentage of total workouts (%)",
         title="Training pace distribution (eligible labels: 2–60 min/mile)",
     )
 
