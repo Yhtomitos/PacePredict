@@ -25,7 +25,16 @@ def select_models(
     """
     from scripts.models.gmm_tree_model import SCHEMES, TREE_GRID, tree_inputs
 
-    config = config or {}
+    config = {name: dict(options) for name, options in (config or {}).items()}
+    knn_options = config.get("knn", {})
+    if "neighbours" in knn_options:
+        supplied = knn_options.pop("neighbours")
+        if "neighbors" in knn_options and knn_options["neighbors"] != supplied:
+            raise ValueError("Conflicting neighbors and neighbours grids")
+        knn_options["neighbors"] = supplied
+    candidates = knn_options.get("neighbors", [5, 15, 25, 50])
+    if not candidates or any(type(k) is not int or k < 1 for k in candidates):
+        raise ValueError("KNN neighbors must be positive integer candidates")
     unknown = set(config) - {"knn", "dummy_mean", *SCHEMES}
     if unknown:
         raise ValueError(f"Unknown model names: {unknown}")
@@ -36,7 +45,7 @@ def select_models(
     a = preprocessing.fit_transform(x[fit_ids])
     b = preprocessing.transform(x[val_ids])
     scores = {name: [] for name in ("knn", "dummy_mean", *SCHEMES)}
-    for k in config.get("knn", {}).get("neighbors", [5, 15, 25, 50]):
+    for k in candidates:
         if k > len(fit_ids):
             continue
         knn = experiment_pipeline(k).named_steps["knn"].fit(a, y[fit_ids])
@@ -53,6 +62,8 @@ def select_models(
             **regression_metrics(y[val_ids], dummy.predict(b)),
         }
     )
+    if not scores["knn"]:
+        raise ValueError("No KNN candidates fit the internal training size")
     # Each scheme can independently restrict its component and tree grid.
     component_grid = sorted(
         set(

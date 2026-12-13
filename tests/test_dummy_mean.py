@@ -39,3 +39,19 @@ class DummyMeanTests(unittest.TestCase):
         )
         self.assertIn("dummy_mean", default_config())
         validate_config(default_config())
+
+
+class DashboardKnnConfigurationTests(unittest.TestCase):
+    def test_dashboard_neighbours_reaches_selection(self):
+        x = np.random.default_rng(9).normal(size=(40, 6))
+        report = select_models(
+            x,
+            8 + x[:, 0],
+            config={
+                "knn": {"neighbours": [2]},
+                "gmm_context_tree": {"components": [2], "tree_grid": [[2, 5]]},
+            },
+        )
+        self.assertEqual(report["selected"]["knn"]["neighbors"], 2)
+        self.assertEqual(len(report["candidates"]["knn"]), 1)
+        self.assertEqual(report["search_config"]["knn"], {"neighbors": [2]})
