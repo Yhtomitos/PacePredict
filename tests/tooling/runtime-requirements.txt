@@ -4,3 +4,6 @@
 scikit-learn==1.7.2; python_version < "3.11"
 scikit-learn==1.9.1; python_version >= "3.11"
 joblib==1.6.0
+
+# Evaluation generates the model comparison plot.
+-r requirements-plotting.txt

@@ -51,10 +51,18 @@ def compare(
         hashes[name] = sha256(path)
     status("Evaluating frozen models on allocated testing data")
     test_x, test_y, testing_data = load_partition(testing, partition="testing")
-    metrics = {
-        name: regression_metrics(test_y, predict_bundle(bundle, test_x))
-        for name, bundle in models.items()
+    predictions = {
+        name: predict_bundle(bundle, test_x) for name, bundle in models.items()
     }
+    metrics = {
+        name: regression_metrics(test_y, predicted)
+        for name, predicted in predictions.items()
+    }
+    from scripts.plot_model_predictions import plot_predictions
+
+    plot_predictions(
+        test_x[:, 0], test_y, predictions, output / "pace-comparison.png"
+    )
     if hashes != {name: sha256(output / f"{name}.joblib") for name in models}:
         raise ValueError("Model artifacts changed during evaluation")
     report = {

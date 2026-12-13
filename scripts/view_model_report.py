@@ -233,6 +233,28 @@ def make_get_handler(page_content, args, state):
     """Build read-only report and status responses."""
 
     def do_GET(self):
+        if self.path.split("?", 1)[0] in {
+            "/pace-comparison.png",
+            "/pace-comparison.html",
+        }:
+            filename = self.path.split("?", 1)[0].lstrip("/")
+            plot_path = args.report.parent / filename
+            if not plot_path.is_file():
+                self.send_error(404, "Run the comparison to generate the plot")
+                return
+            payload = plot_path.read_bytes()
+            self.send_response(200)
+            self.send_header(
+                "Content-Type",
+                "text/html; charset=utf-8"
+                if filename.endswith(".html")
+                else "image/png",
+            )
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if self.path == "/report.json":
             try:
                 payload = args.report.read_bytes()
@@ -418,6 +440,8 @@ async function updateChart() {
     const response = await fetch('/report.json', {cache: 'no-store'});
     if (!response.ok) throw new Error('Report unavailable');
     const report = await response.json();
+    const paceImage = document.getElementById('pace-comparison');
+
     const statusResponse = await fetch('/revision', {cache: 'no-store'});
     const runStatus = await statusResponse.json();
     document.querySelector('[role="status"]').textContent = runStatus.message;
@@ -485,9 +509,25 @@ async function updateChart() {
 updateChart();
 setInterval(updateChart, 5000);
 </script>"""
-        return page.replace("</main>", controls + polling + "</main>").encode(
-            "utf-8"
+        graph = (
+            (
+                "<section><h2>Actual and predicted pace by distance</h2>"
+                "<p>Testing workouts sorted by distance. Lines connect "
+                "separate workouts; no smoothing is applied.</p>"
+                '<iframe id="pace-comparison" src="/pace-comparison.html" '
+                'style="width:100%;height:560px;border:0" '
+                'title="Interactive actual and predicted pace"></iframe>'
+                "</section>"
+            )
+            if (args.report.parent / "pace-comparison.png").is_file()
+            else (
+                "<section><h2>Pace comparison</h2><p>Run models to generate "
+                "the four-line pace graph.</p></section>"
+            )
         )
+        return page.replace(
+            "</main>", graph + controls + polling + "</main>"
+        ).encode("utf-8")
 
     Handler = create_handler(
         page_content, args, state, lock, run_search, token
