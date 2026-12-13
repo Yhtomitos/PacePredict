@@ -161,6 +161,8 @@ def report_config(report):
                 if values is not None:
                     options[key] = values
             config[name] = options
+        elif name == "dummy_mean":
+            config[name] = {}
         elif name in selected:
             settings = selected[name]
             if name == "knn":
@@ -203,6 +205,10 @@ def validate_config(config):
     if set(config) - {"knn", "gmm_context_tree"}:
         raise ValueError("Unknown model name")
     for name, options in config.items():
+        if name == "dummy_mean":
+            if options != {}:
+                raise ValueError("dummy_mean has no tunable parameters")
+            continue
         allowed = (
             {"neighbours"} if name == "knn" else {"tree_grid", "components"}
         )

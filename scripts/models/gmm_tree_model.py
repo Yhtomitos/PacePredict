@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from sklearn.dummy import DummyRegressor
 from sklearn.mixture import GaussianMixture
 from sklearn.tree import DecisionTreeRegressor
 
@@ -51,6 +52,9 @@ def fit_selected(x, y, settings, *, seed=42):
                 "knn"
             ]
             design = context
+        elif name == "dummy_mean":
+            regressor = DummyRegressor(strategy="mean")
+            design = context
         else:
             probabilities = np.empty((len(x), 0))
             if config["components"]:
@@ -85,7 +89,7 @@ def predict_bundle(bundle, x):
     Output: Pace predictions without fitting any estimator.
     """
     context = bundle["preprocess"].transform(x)
-    if bundle["scheme"] == "knn":
+    if bundle["scheme"] in {"knn", "dummy_mean"}:
         return bundle["regressor"].predict(context)
     gmm = bundle["gmm"]
     probabilities = (

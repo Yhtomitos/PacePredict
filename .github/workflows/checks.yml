@@ -54,7 +54,12 @@ jobs:
           cache-dependency-path: |
             tests/tooling/runtime-requirements.txt
             tests/tooling/requirements.txt
-      - run: python -m pip install -r tests/tooling/requirements.txt
+            tests/tooling/requirements-plotting.txt
+      - name: Install check and plotting dependencies
+        run: >-
+          python -m pip install
+          -r tests/tooling/requirements.txt
+          -r tests/tooling/requirements-plotting.txt
       - name: Ruff lint and import sorting
         run: python -m ruff check --config tests/tooling/ruff.toml --output-format=github main.py scripts tests
       - name: Ruff formatting
