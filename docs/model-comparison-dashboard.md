@@ -196,3 +196,8 @@ All eligible testing workouts are sorted by distance with stable tie ordering;
 lines connect different workouts, not a single runner's progression or a
 causal distance-response curve. No smoothing or aggregation is applied, so
 the observed and predicted lines can be dense.
+
+The dashboard embeds this four-line PNG and refreshes it with report polling.
+Before the first plot-generating run it shows a placeholder. After a completed
+dashboard run the existing completion refresh loads the new figure. Only the
+fixed image alongside the selected report is served; no directory is exposed.
