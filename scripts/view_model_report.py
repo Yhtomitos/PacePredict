@@ -137,6 +137,7 @@ def render_report(path: Path) -> str:
 def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
+        "dummy_mean": {},
         "knn": {"neighbours": [15, 25, 50]},
         "gmm_context_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
     }
@@ -202,7 +203,7 @@ def validate_tree_grid(options):
 
 def validate_config(config):
     """Reject invalid or excessively large dashboard parameter searches."""
-    if set(config) - {"knn", "gmm_context_tree"}:
+    if set(config) - {"knn", "dummy_mean", "gmm_context_tree"}:
         raise ValueError("Unknown model name")
     for name, options in config.items():
         if name == "dummy_mean":
