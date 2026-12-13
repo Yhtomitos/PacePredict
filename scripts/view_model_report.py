@@ -233,14 +233,23 @@ def make_get_handler(page_content, args, state):
     """Build read-only report and status responses."""
 
     def do_GET(self):
-        if self.path.split("?", 1)[0] == "/pace-comparison.png":
-            plot_path = args.report.parent / "pace-comparison.png"
+        if self.path.split("?", 1)[0] in {
+            "/pace-comparison.png",
+            "/pace-comparison.html",
+        }:
+            filename = self.path.split("?", 1)[0].lstrip("/")
+            plot_path = args.report.parent / filename
             if not plot_path.is_file():
                 self.send_error(404, "Run the comparison to generate the plot")
                 return
             payload = plot_path.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            self.send_header(
+                "Content-Type",
+                "text/html; charset=utf-8"
+                if filename.endswith(".html")
+                else "image/png",
+            )
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -432,7 +441,7 @@ async function updateChart() {
     if (!response.ok) throw new Error('Report unavailable');
     const report = await response.json();
     const paceImage = document.getElementById('pace-comparison');
-    if (paceImage) paceImage.src = '/pace-comparison.png?t=' + Date.now();
+
     const statusResponse = await fetch('/revision', {cache: 'no-store'});
     const runStatus = await statusResponse.json();
     document.querySelector('[role="status"]').textContent = runStatus.message;
@@ -505,9 +514,9 @@ setInterval(updateChart, 5000);
                 "<section><h2>Actual and predicted pace by distance</h2>"
                 "<p>Testing workouts sorted by distance. Lines connect "
                 "separate workouts; no smoothing is applied.</p>"
-                '<img id="pace-comparison" src="/pace-comparison.png" '
-                'style="width:100%;height:auto" '
-                'alt="Actual pace and three model predictions against miles">'
+                '<iframe id="pace-comparison" src="/pace-comparison.html" '
+                'style="width:100%;height:560px;border:0" '
+                'title="Interactive actual and predicted pace"></iframe>'
                 "</section>"
             )
             if (args.report.parent / "pace-comparison.png").is_file()

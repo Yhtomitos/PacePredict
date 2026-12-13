@@ -201,3 +201,11 @@ The dashboard embeds this four-line PNG and refreshes it with report polling.
 Before the first plot-generating run it shows a placeholder. After a completed
 dashboard run the existing completion refresh loads the new figure. Only the
 fixed image alongside the selected report is served; no directory is exposed.
+
+## Interactive pace comparison
+
+The four-line graph is now local canvas HTML. Use the mouse wheel to zoom,
+drag to pan, hover for nearby workout values, toggle legend checkboxes to
+hide/show lines, and Reset view to restore the range. PNG export remains
+available alongside `pace-comparison.html`. No external JavaScript libraries
+or network assets are required. Completed dashboard runs reload the new graph.
