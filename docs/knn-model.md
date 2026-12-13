@@ -144,3 +144,12 @@ CI installs the runtime manifest and checks the new script/tests automatically;
 CI never downloads datasets or trains a full model. Fixtures verify feature
 exclusion, numerical inverse-distance behavior, no preprocessing refit during
 prediction, newly missing predictors, partition guards, persistence, and CLI use.
+
+## Deprecated standalone artifacts
+
+The local `artifacts/knn` directory has been removed. Dashboard comparisons
+use `artifacts/model-comparison-report/knn.joblib` and the shared `result.json`.
+The standalone CLI remains legacy functionality: its default artifacts are no
+longer supplied. Running its training command explicitly can recreate them.
+Comparison bundles use a different schema; do not pass them to the legacy
+standalone loader.
