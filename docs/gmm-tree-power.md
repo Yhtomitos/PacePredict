@@ -1,15 +1,6 @@
-> Context-only baseline restored: the supported comparison now includes KNN,
-> `context_tree` (original processed features plus missing flags), and
-> `gmm_context_tree` (GMM probabilities only). Context-only tree routing is
-> restored from commit `6742a66`. All three share the same preprocessing and
-> internal fitting/validation split; context_tree does not fit a GMM.
-> Old two-model descriptions below are superseded by this contract.
-
 > Current supported comparison: KNN versus `gmm_context_tree` only.
 > The latter fits a GMM on preprocessed continuous workout features and feeds
-> only its membership probabilities to one decision-tree regressor. Original
-> context-only and context-plus-membership trees are retired. Earlier multi-model
-> comparisons below are historical, not the current dashboard contract.
+> only its membership probabilities to one decision-tree regressor.
 
 # Selective power transformation experiment
 
@@ -32,12 +23,9 @@ Test MAE (min/mile), standard scaling versus selective powers:
 | Model | Standard | Powers |
 |---|---:|---:|
 | KNN | 1.3289 | 1.2978 |
-| Context tree | 1.4128 | 1.4127 |
 | GMM-only tree | 1.5575 | 1.5416 |
-| Context + GMM tree | 1.4192 | 1.4196 |
 
-The membership-only model improved modestly, but adding GMM still did not
-improve on the context-only tree. KNN remained strongest. Full-training power
+The membership-only model improved modestly. KNN remained strongest. Full-training power
 columns: distance_miles, elevation_gain_m, elevation_loss_m, relative_humidity_pct.
 
 Full candidate scores and provenance: [results](../artifacts/gmm-tree-power/result.json).

@@ -1,8 +1,6 @@
 > Current supported comparison: KNN versus `gmm_context_tree` only.
 > The latter fits a GMM on preprocessed continuous workout features and feeds
-> only its membership probabilities to one decision-tree regressor. Original
-> context-only and context-plus-membership trees are retired. Earlier multi-model
-> comparisons below are historical, not the current dashboard contract.
+> only its membership probabilities to one decision-tree regressor.
 
 > Historical non-power results retained for reference. Its implementation and
 > tests were retired; current commands run the power-transformed comparison.
@@ -60,7 +58,6 @@ Errors are minutes per mile; lower is better.
 | Scheme | Selected settings | Validation MAE | Test MAE | Test RMSE |
 | --- | --- | ---: | ---: | ---: |
 | KNN | k=50 | 1.3178 | 1.3289 | 2.3703 |
-| Context ? tree | depth 10, leaf 50 | 1.3921 | 1.4128 | 2.4243 |
 | GMM probabilities ? tree | 8 components, depth 10, leaf 50 | 1.5157 | 1.5575 | 2.6556 |
 | Context + GMM ? tree | 4 components, depth 10, leaf 50 | 1.3920 | 1.4192 | 2.4235 |
 | Training-median baseline | constant training median | ? | 1.5567 | 2.7780 |

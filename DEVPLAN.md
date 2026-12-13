@@ -8,8 +8,7 @@ views, architecture options, data contracts, evaluation safeguards, and stages.
 
 Branch: `feature/gmm-tree-comparison`.
 
-- Compare context-only tree, GMM-probability-only tree, and context-plus-GMM
-  tree against a freshly selected KNN control.
+- Compare the GMM-probability-only tree against a freshly selected KNN control.
 - Reuse KNN feature filtering, fixed 2?60 min/mile bounds, median imputation,
   scaling, and missing flags. Use identical internal 80/20 split, seed 42.
 - Fit preprocessing and GMM only on internal fitting rows for selection.

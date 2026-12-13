@@ -50,7 +50,7 @@ def render_report(path: Path) -> str:
                     <meta charset="utf-8">
                     <meta name="viewport"
                           content="width=device-width, initial-scale=1">
-                    <title>PacePredict — model report</title>
+                    <title>PacePredict — Model Report</title>
                     <style>
                         body
                         {{  
@@ -137,8 +137,8 @@ def render_report(path: Path) -> str:
 def default_config():
     """Return independent model search grids for dashboard inputs."""
     return {
-        "knn": {"neighbours": [15, 25, 50]},
         "dummy_mean": {},
+        "knn": {"neighbours": [15, 25, 50]},
         "gmm_context_tree": {"components": [2, 4], "tree_grid": [[10, 50]]},
     }
 
@@ -180,7 +180,7 @@ def report_config(report):
                         ]
                     ]
                 }
-                if name != "dummy_mean":
+                if "components" in settings:
                     config[name]["components"] = [settings["components"]]
     return config
 
@@ -297,7 +297,11 @@ def create_handler(page_content, args, state, lock, run_search, token):
                 return
             try:
                 config = {
-                    name: json.loads(form[name][0])
+                    name: (
+                        {}
+                        if name in {"dummy_mean", "dummy_model"}
+                        else json.loads(form[name][0])
+                    )
                     for name in default_config()
                 }
                 validate_config(config)
@@ -358,14 +362,14 @@ def main() -> None:
             "knn": "neighbours: number of similar training workouts used to "
             "estimate pace. Number resulting in lowest validation RMSE "
             "is selected.",
-            "dummy_mean": "Fixed mean baseline: predicts the mean training "
-            "pace for every workout. No tunable parameters; leave {}.",
             "gmm_context_tree": "components: candidate numbers of Gaussian "
             "context groups. tree_grid uses [maximum depth, minimum samples "
             "per leaf]; null depth is unlimited. The tree receives only GMM "
             "membership probabilities.",
         }
         for model, options in report_config(report).items():
+            if model in {"dummy_mean", "dummy_model"}:
+                continue
             fields.append(
                 f'<p><label>{model}<br><textarea name="{model}" '
                 f'rows="4" cols="65">'
@@ -468,7 +472,6 @@ async function updateChart() {
       });
       tbody.appendChild(row);
     });
-    element('text', {x: 240, y: height - 30}, '0');
     element('text', {x: 430, y: height - 8}, 'RMSE (min/mile)');
     document.getElementById('configuration-details').textContent =
       JSON.stringify(configuration, null, 2);

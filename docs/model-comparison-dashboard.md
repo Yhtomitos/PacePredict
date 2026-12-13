@@ -1,20 +1,6 @@
-> Current baseline: `dummy_mean` replaces context_tree. It uses sklearn
-> DummyRegressor(strategy="mean"), fitted only on training labels. Internal
-> validation uses the internal fitting mean; final testing uses the complete
-> eligible training mean. MAE and RMSE are both retained. No tuning is needed.
-
-> Context-only baseline restored: the supported comparison now includes KNN,
-> `context_tree` (original processed features plus missing flags), and
-> `gmm_context_tree` (GMM probabilities only). Context-only tree routing is
-> restored from commit `6742a66`. All three share the same preprocessing and
-> internal fitting/validation split; context_tree does not fit a GMM.
-> Old two-model descriptions below are superseded by this contract.
-
 > Current supported comparison: KNN versus `gmm_context_tree` only.
 > The latter fits a GMM on preprocessed continuous workout features and feeds
-> only its membership probabilities to one decision-tree regressor. Original
-> context-only and context-plus-membership trees are retired. Earlier multi-model
-> comparisons below are historical, not the current dashboard contract.
+> only its membership probabilities to one decision-tree regressor.
 
 # Local read-only model report viewer
 
@@ -69,9 +55,8 @@ dataset hashes, filtering rules, units, or testing populations before allowing
 cross-experiment comparisons.
 
 A table and horizontal bar chart compare MAE and RMSE in min/mile, alongside
-the training-median baseline. Lower is better. Include context-only tree,
-GMM-only tree, context-plus-GMM tree, and KNN to reveal the contribution of the
-cluster layer. Distinguish standard scaling from selective power transformation.
+the training-median baseline. Lower is better. Include the GMM-only tree and
+KNN. Distinguish standard scaling from selective power transformation.
 Do not imply that a small score difference is statistically significant.
 
 ### Workout comparison
@@ -179,16 +164,6 @@ selects by internal validation MAE, then evaluates frozen training refits.
 Configuration details show requested grids, selected settings and validation
 errors, plus preprocessing protocol. Existing results remain visible during a
 search. Refresh after completion; no automatic page reload is required.
-
-## Context-tree result and configuration
-
-The comparison runner evaluates KNN, context_tree and gmm_context_tree on
-the same testing rows. The chart and MAE table include every model in the
-current result.json. Selected model configurations are displayed alongside
-validation scores in a dedicated table, including context-tree max_depth
-and min_samples_leaf. Context_tree uses processed workout features and
-missing indicators directly and does not fit a GMM. Run the comparison
-again to refresh results, then refresh the dashboard.
 
 ## RMSE selection
 

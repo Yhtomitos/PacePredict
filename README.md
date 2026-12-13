@@ -1,20 +1,6 @@
-> Current baseline: `dummy_mean` replaces context_tree. It uses sklearn
-> DummyRegressor(strategy="mean"), fitted only on training labels. Internal
-> validation uses the internal fitting mean; final testing uses the complete
-> eligible training mean. MAE and RMSE are both retained. No tuning is needed.
-
-> Context-only baseline restored: the supported comparison now includes KNN,
-> `context_tree` (original processed features plus missing flags), and
-> `gmm_context_tree` (GMM probabilities only). Context-only tree routing is
-> restored from commit `6742a66`. All three share the same preprocessing and
-> internal fitting/validation split; context_tree does not fit a GMM.
-> Old two-model descriptions below are superseded by this contract.
-
 > Current supported comparison: KNN versus `gmm_context_tree` only.
 > The latter fits a GMM on preprocessed continuous workout features and feeds
-> only its membership probabilities to one decision-tree regressor. Original
-> context-only and context-plus-membership trees are retired. Earlier multi-model
-> comparisons below are historical, not the current dashboard contract.
+> only its membership probabilities to one decision-tree regressor.
 
 # PacePredict
 
@@ -75,12 +61,9 @@ Testing data is never used to fit preprocessing, GMMs, or regressors.
 | Model | Standard-scaling test MAE | Power-transform test MAE |
 | --- | ---: | ---: |
 | KNN | 1.3289 | 1.2978 |
-| Context ? tree | 1.4128 | 1.4127 |
 | GMM probabilities ? tree | 1.5575 | 1.5416 |
-| Context + GMM ? tree | 1.4192 | 1.4196 |
 
-Errors are minutes per mile. GMM-only features improved modestly with powers,
-but adding memberships did not improve the context-only tree's test MAE.
+Errors are minutes per mile. GMM-only features improved modestly with powers.
 See the [power experiment](docs/gmm-tree-power.md) and
 [complete results](artifacts/gmm-tree-power/result.json) for settings and provenance.
 The non-power GMM implementation was retired; its recorded results are retained

@@ -26,7 +26,7 @@ def select_models(
     from scripts.models.gmm_tree_model import SCHEMES, TREE_GRID, tree_inputs
 
     config = config or {}
-    unknown = set(config) - {"knn", *SCHEMES}
+    unknown = set(config) - {"knn", "dummy_mean", *SCHEMES}
     if unknown:
         raise ValueError(f"Unknown model names: {unknown}")
     fit_ids, val_ids = train_test_split(
@@ -35,7 +35,7 @@ def select_models(
     preprocessing = experiment_pipeline(1).named_steps["preprocess"]
     a = preprocessing.fit_transform(x[fit_ids])
     b = preprocessing.transform(x[val_ids])
-    scores = {name: [] for name in ("knn", *SCHEMES)}
+    scores = {name: [] for name in ("knn", "dummy_mean", *SCHEMES)}
     for k in config.get("knn", {}).get("neighbors", [5, 15, 25, 50]):
         if k > len(fit_ids):
             continue
@@ -46,21 +46,20 @@ def select_models(
                 **regression_metrics(y[val_ids], knn.predict(b)),
             }
         )
-    # Each scheme can independently restrict its component and tree grid.
-    component_grid = sorted(
-        set(
-            c
-            for name in SCHEMES
-            if name != "dummy_mean"
-            for c in config.get(name, {}).get("components", components)
-        )
-    )
     dummy = DummyRegressor(strategy="mean").fit(a, y[fit_ids])
     scores["dummy_mean"].append(
         {
             "strategy": "mean",
             **regression_metrics(y[val_ids], dummy.predict(b)),
         }
+    )
+    # Each scheme can independently restrict its component and tree grid.
+    component_grid = sorted(
+        set(
+            c
+            for name in SCHEMES
+            for c in config.get(name, {}).get("components", components)
+        )
     )
     for count in component_grid:
         if count:
@@ -75,7 +74,7 @@ def select_models(
             q = gmm.predict_proba(b[:, : len(FEATURES)])
         else:
             p, q = np.empty((len(a), 0)), np.empty((len(b), 0))
-        schemes = ("gmm_context_tree",)
+        schemes = SCHEMES
         for scheme in schemes:
             options = config.get(scheme, {})
             if count and count not in options.get("components", components):

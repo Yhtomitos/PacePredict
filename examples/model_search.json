@@ -6,7 +6,7 @@
       50
     ]
   },
-  "gmm_context_tree": {
+  "gmm_tree": {
     "components": [
       2,
       4,
@@ -22,6 +22,5 @@
         50
       ]
     ]
-  },
-  "dummy_mean": {}
+  }
 }
