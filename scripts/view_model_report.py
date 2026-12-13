@@ -50,7 +50,7 @@ def render_report(path: Path) -> str:
                     <meta charset="utf-8">
                     <meta name="viewport"
                           content="width=device-width, initial-scale=1">
-                    <title>PacePredict — model report</title>
+                    <title>PacePredict — Model Report</title>
                     <style>
                         body
                         {{  
@@ -465,7 +465,6 @@ async function updateChart() {
       });
       tbody.appendChild(row);
     });
-    element('text', {x: 240, y: height - 30}, '0');
     element('text', {x: 430, y: height - 8}, 'RMSE (min/mile)');
     document.getElementById('configuration-details').textContent =
       JSON.stringify(configuration, null, 2);
