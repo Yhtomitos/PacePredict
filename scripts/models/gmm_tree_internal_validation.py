@@ -15,6 +15,20 @@ from scripts.models.gmm_tree_data_validation import (
 from scripts.models.knn_pace_model import regression_metrics
 
 
+def knn_candidates(config):
+    """Normalize neighbour spellings and validate positive candidate counts."""
+    knn_options = config.get("knn", {})
+    if "neighbours" in knn_options:
+        supplied = knn_options.pop("neighbours")
+        if "neighbors" in knn_options and knn_options["neighbors"] != supplied:
+            raise ValueError("Conflicting neighbors and neighbours grids")
+        knn_options["neighbors"] = supplied
+    candidates = knn_options.get("neighbors", [5, 15, 25, 50])
+    if not candidates or any(type(k) is not int or k < 1 for k in candidates):
+        raise ValueError("KNN neighbors must be positive integer candidates")
+    return candidates
+
+
 def select_models(
     x, y, *, seed=42, components=(2, 4, 8), config=None
 ) -> dict[str, Any]:
@@ -26,15 +40,7 @@ def select_models(
     from scripts.models.gmm_tree_model import SCHEMES, TREE_GRID, tree_inputs
 
     config = {name: dict(options) for name, options in (config or {}).items()}
-    knn_options = config.get("knn", {})
-    if "neighbours" in knn_options:
-        supplied = knn_options.pop("neighbours")
-        if "neighbors" in knn_options and knn_options["neighbors"] != supplied:
-            raise ValueError("Conflicting neighbors and neighbours grids")
-        knn_options["neighbors"] = supplied
-    candidates = knn_options.get("neighbors", [5, 15, 25, 50])
-    if not candidates or any(type(k) is not int or k < 1 for k in candidates):
-        raise ValueError("KNN neighbors must be positive integer candidates")
+    candidates = knn_candidates(config)
     unknown = set(config) - {"knn", "dummy_mean", *SCHEMES}
     if unknown:
         raise ValueError(f"Unknown model names: {unknown}")
