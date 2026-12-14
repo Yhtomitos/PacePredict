@@ -1,80 +1,184 @@
-> Current supported comparison: KNN versus `gmm_context_tree` only.
-> The latter fits a GMM on preprocessed continuous workout features and feeds
-> only its membership probabilities to one decision-tree regressor.
-
 # PacePredict
 
-PacePredict estimates average running pace using KNN and Gaussian-mixture
-features followed by decision-tree regression.
+Compare running-pace estimators locally: distance-weighted KNN, GMM membership
+probabilities followed by one decision-tree regressor, and a training-mean
+DummyRegressor baseline. Pace is measured in minutes per mile.
 
-## KNN pace model
+## Start the Dashboard
 
-The first baseline uses scikit-learn distance-weighted KNN with training-fitted
-preprocessing. It predicts average pace from distance, elevation gain/loss,
-measured average HR, temperature, and humidity. See the
-[model guide](docs/knn-model.md) for missing values, training commands,
-provisional label filtering, and validation results.
+Use Python 3.10+ (Python 3.12 recommended) and Git LFS. From the repository root:
 
 ```powershell
-python -m pip install -r tests/tooling/runtime-requirements.txt
-python -u scripts/models/knn_pace_model.py train --neighbors 50
-python scripts/models/knn_pace_model.py evaluate
-python scripts/models/knn_pace_model.py predict --input examples/knn_workout.json
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r tests/tooling/runtime-requirements.txt
+git lfs pull
 ```
 
-Training fits all eligible allocated training rows and writes ignored local
-artifacts. The explicit `evaluate` command scores the frozen model on the
-allocated testing partition. Current test MAE is 1.3289 min/mile across 23,497
-scorable testing rows; 83 labels fail the fixed quality policy. This standalone
-KNN command uses standard scaling; the power-transform comparison below is
-a separate experiment.
+On macOS/Linux use `.venv/bin/python` instead of `.venv/Scripts/python.exe`.
+The runtime requirements include Matplotlib for evaluation plots. They select
+scikit-learn 1.7.2 on Python 3.10 and 1.9.1 on Python 3.11+, plus joblib 1.6.0.
+Fitted artifacts require compatible package versions; retrain after changing
+scikit-learn rather than loading incompatible artifacts.
 
-## GMM/tree model and comparison
-
-The power-transformed implementation is split into:
-
-- [Data validation](scripts/models/gmm_tree_data_validation.py): reuses KNN
-  filtering and adds training-fitted selective Yeo-Johnson preprocessing.
-- [Internal validation](scripts/models/gmm_tree_internal_validation.py): selects
-  settings on an 80/20 split confined to allocated training data, seed 42.
-- [Model fitting and prediction](scripts/models/gmm_tree_model.py): fits one
-  decision-tree regressor using context, GMM membership probabilities, or both.
-- [Comparison runner](scripts/compare_models.py): selects, refits, saves, and
-  evaluates all three tree schemes and a KNN control.
+Model artifacts and results are local and ignored by Git. On first use, generate
+them from the allocated training/testing archives and their build manifests:
 
 ```powershell
-python -u scripts/compare_models.py --output artifacts/comparison-new
+.venv/Scripts/python.exe -u scripts/compare_models.py
+.venv/Scripts/python.exe scripts/view_model_report.py
 ```
 
-Use a new output directory; existing artifacts are protected. Optional arguments
-are `--training`, `--testing`, and `--seed`. Fitted models and reports stay local
-under the ignored artifacts directory. Load only trusted joblib artifacts.
+Open http://127.0.0.1:8050. Stop the server with Ctrl+C. If the port is occupied,
+use `--port 8051`. To view another complete run, use
+`--report artifacts/another-run/result.json`.
 
-Every scheme shares filtering, median imputation, scaling, and missing flags.
-Columns with absolute fitting-data skewness above 1 receive Yeo-Johnson powers
-before scaling; missing flags remain untransformed. The GMM uses only the six
-continuous columns. Settings and preprocessing are learned on internal fitting
-rows, then selected models are refitted on all 93,957 eligible training rows.
-Testing uses the same 23,497 eligible allocated testing rows for every model.
-Testing data is never used to fit preprocessing, GMMs, or regressors.
+## Compare and Tune Models
 
-| Model | Standard-scaling test MAE | Power-transform test MAE |
-| --- | ---: | ---: |
-| KNN | 1.3289 | 1.2978 |
-| GMM probabilities ? tree | 1.5575 | 1.5416 |
+The first chart and table show **selected-candidate validation RMSE**, not
+held-out testing RMSE. Lower is better. MAE and both testing metrics remain in
+`artifacts/model-comparison-report/result.json`, with candidate grids, selected
+settings, package versions, source checksums and previous runs.
 
-Errors are minutes per mile. GMM-only features improved modestly with powers.
-See the [power experiment](docs/gmm-tree-power.md) and
-[complete results](artifacts/gmm-tree-power/result.json) for settings and provenance.
-The non-power GMM implementation was retired; its recorded results are retained
-as historical reference.
+Edit each model's JSON candidate grid, then click **Run Models On Set
+Configurations**. KNN uses `neighbours`, a list of candidate neighbor counts.
+GMM/tree uses `components` and `tree_grid`: pairs of maximum depth and minimum
+samples per leaf; `null` depth means unlimited. The mean dummy baseline has no
+input box or tuning parameters. Inputs initially come from the latest saved
+search grid, then selected settings, then built-in defaults.
 
-These are exploratory comparisons on a previously inspected workout holdout.
-Runners can overlap between partitions, and no statistical significance is
-claimed. Measured workout-average heart rate makes supplied-HR estimates
-retrospective; it cannot be assumed known before a run.
+Runs execute in the background, one at a time. Candidates are compared by
+internal validation RMSE, then selected configurations are refitted on all
+eligible training rows and tested. The page refreshes on completion and shows
+status. Report polling runs every five seconds. Restart the server after code
+updates. Existing results remain visible while training runs.
 
-## Training data
+The interactive pace graph shows four lines: actual testing pace and each of
+the three regressors. Distance in miles is horizontal; pace in min/mile is
+vertical. Scroll to zoom, drag to pan, hover for values, toggle legend checkboxes,
+and use Reset view. Workouts are post-filtered and sorted by distance; connected
+points represent different workouts, not a single run or causal response.
+A PNG export and local interactive HTML are saved alongside the report.
+
+For command-line tuning:
+
+```powershell
+.venv/Scripts/python.exe -u scripts/compare_models.py --config examples/model_search.json
+```
+
+See the [dashboard guide](docs/model-comparison-dashboard.md) for prerequisites,
+report fields, troubleshooting and evaluation limits.
+
+## K-Nearest Neighbours Regression
+
+The `knn` model estimates pace from similar training workouts using scikit-learn
+`KNeighborsRegressor`. Unlike the GMM/tree pipeline, it operates directly on
+processed workout features and does not use cluster membership probabilities.
+
+```text
+Six workout features ? training-fitted preprocessing + six missing flags
+                    ? nearest training workouts ? weighted pace estimate
+```
+
+Distance, elevation gain/loss, average heart rate, temperature and humidity
+undergo the same median imputation, selective power transformation and standard
+scaling used in the comparison pipeline. Six unscaled missing-value indicators
+are appended, giving KNN 12 inputs. Target pace, user/workout IDs, coordinates
+and timestamps are excluded from the similarity calculation.
+
+The model uses **Euclidean distance** with **inverse-distance weighting**:
+closer workouts contribute more to the predicted average pace. Exact matches
+follow scikit-learn's zero-distance handling. KNN fitting stores training examples
+and their labels after fitting preprocessing; predictions retrieve neighbours
+from those stored examples. No test examples are stored for training.
+
+### KNN Settings and Evaluation
+
+The dashboard's `neighbours` list specifies candidate values for k, such as
+`[15, 25, 50]`. Each value is tested separately; smaller k follows local patterns
+more closely, while larger k generally smooths predictions. The latest saved
+search grid supplies the initial values. The CLI backend also accepts
+`neighbors` and records that normalized spelling. Default CLI candidates are
+`[5, 15, 25, 50]` when no grid is supplied.
+
+Candidate selection minimizes **internal validation RMSE** on the same split
+used by GMM/tree. Preprocessing is fitted on the internal fitting rows only.
+The selected k is then refitted on all eligible allocated training rows and
+scored on the separate testing partition. Both RMSE and MAE are retained in
+result.json. The dashboard's first section shows validation RMSE, while its
+four-line distance plot uses testing predictions and actual testing paces.
+
+The mean dummy baseline indicates whether neighbourhood information improves
+on a constant training-label prediction. Missing heart rate is imputed from
+training data; this does not estimate personal fitness. KNN needs compatible
+local fitted artifacts and retains training examples, so its joblib file should
+not be exposed publicly. Use the current dashboard workflow above; the
+[standalone KNN guide](docs/knn-model.md) describes legacy functionality.
+
+## Gaussian Mixture Model and Decision Tree Regression
+
+The `gmm_context_tree` pipeline uses a **Gaussian Mixture Model (GMM)** to
+represent workout context, then feeds its membership probabilities into a
+single scikit-learn `DecisionTreeRegressor` to estimate pace.
+
+```text
+Six workout features ? training-fitted preprocessing ? GMM probabilities
+                    ? one decision-tree regressor ? pace (min/mile)
+```
+
+The GMM sees distance, elevation gain/loss, average heart rate, temperature and
+humidity after median imputation, selective Yeo-Johnson transformation and
+standard scaling. It excludes the six binary missing indicators, IDs,
+coordinates, timestamps and target pace. It is unsupervised: pace labels train
+the downstream tree, not the GMM.
+
+For K components, `predict_proba` supplies K membership probabilities per
+workout. The tree receives **only those probabilities**, not the original
+features. This is one regressor for all workouts, not a separate tree per
+component. Components represent context groups; they are not independently
+validated fitness or effort classes.
+
+### GMM and Decision Tree Settings
+
+- `components`: candidate numbers of Gaussian components, adjustable in the
+  dashboard. More components allow finer structure but need not improve pace
+  accuracy. The latest report supplies the initial grid; the built-in fallback
+  is `[2, 4]`. The CLI search defaults to `[2, 4, 8]` without a config file.
+- GMM covariance is fixed to `diag`, allowing different variances per feature
+  within each component while omitting within-component cross-covariances.
+- GMM uses `n_init=2`, `reg_covar=1e-5`, and the run seed (42 by default).
+- `tree_grid` controls candidate tree depth and minimum leaf size. The tree
+  uses squared-error splits and predicts its leaf's mean training pace.
+
+Each validation candidate fits preprocessing and the GMM on the internal
+fitting subset only. Component count and tree settings are selected jointly
+by lowest validation RMSE. The chosen pipeline is then refitted on all eligible
+training rows before frozen evaluation on the allocated testing partition.
+Both MAE and RMSE remain recorded. Testing results never select settings.
+
+The training-mean dummy baseline provides a constant reference, and KNN provides
+a separate contextual regression comparison. Check the current report rather
+than assuming that clustering improves accuracy. See the
+[preprocessing guide](docs/gmm-tree-power.md) and
+[dashboard guide](docs/model-comparison-dashboard.md) for details.
+
+## Evaluation Contract
+
+The six predictors are distance, elevation gain/loss, average heart rate,
+temperature and humidity. IDs, timestamps, coordinates and target pace are not
+predictors. Fixed quality rules require actual pace in 2?60 min/mile and positive
+finite distance. Other invalid inputs become missing values. Training-only
+median imputation, selective Yeo-Johnson transformation (absolute skew > 1),
+standard scaling and six missing flags are shared. GMM uses the six continuous
+columns; its tree receives membership probabilities only. Dummy predictions
+are the training-label mean, independent of workout features.
+
+Selection uses an internal 80/20 training split, seed 42. Neither preprocessing
+nor models fit testing data. The existing testing partition has already been
+inspected, and runners may overlap between partitions: results are exploratory,
+not an untouched final evaluation or unseen-runner claim. Measured average HR
+is retrospective and cannot be assumed known before a run.
+
+## Training Data
 
 Retained datasets live under `training-data/model-training/`:
 
@@ -118,7 +222,7 @@ for original datasets, and [test instructions](tests/README.md) for weather
 and stratified splitting commands. Legacy validators target older schemas;
 they do not validate the current summary schema.
 
-## Complete processing locally
+## Complete Processing Locally
 
 From the repository root, run the summary stage with Python 3.10+:
 
@@ -191,9 +295,9 @@ seeded SHA-256 ID ranks select workouts without replacement. See the
 boundaries, missing-value handling, and evaluation limitations. Both partition
 manifests retain per-stratum quotas, source checksum, and feature order.
 
-## Validation and tests
+## Validation and Tests
 
-### Direct cloud ERA5 benchmark
+### Direct Cloud ERA5 Benchmark
 
 For download-by-download processing with minimal retained storage, run:
 
@@ -248,9 +352,8 @@ from the small sample, bandwidth, and server load. Each field chunk contains
 the entire globe for one hour, so transfer is much larger than the final
 workout table. A comparison with one existing CDS point differed by less than
 0.001 Celsius and 0.003 humidity percentage points; this is a spot check,
-not validation of every workout. Direct cloud ERA5 is therefore the preferred
-next implementation candidate; the full cloud enrichment is not yet wired
-into the production pipeline.
+not validation of every workout. Direct cloud ERA5 extraction is now implemented through the cloud-step
+workflow described above; these benchmark figures are historical spot checks.
 
 Run fixture tests without downloading or modifying real datasets:
 
@@ -260,24 +363,15 @@ python -B -m unittest discover -s tests -v
 
 Static-analysis tools and CI instructions are documented in [tests/README.md](tests/README.md).
 
-See the [GMM/decision-tree comparison](docs/gmm-tree-comparison.md) for the
-three tree schemes, shared KNN preprocessing, results, and reproduction.
-
-## Local report viewer
-
-Run `python scripts/view_model_report.py` and open http://127.0.0.1:8050
-to view the model MAE chart and values table. This reads existing aggregate
-reports only. See the [viewer guide](docs/model-comparison-dashboard.md).
-
-## Pace distribution and dummy baseline
+## Pace Distribution and Dummy Baseline
 
 ```powershell
 python -m pip install -r tests/tooling/requirements-plotting.txt
 python scripts/plot_pace_distribution.py
 ```
 
-The script saves `artifacts/pace-distribution.png`, plotting eligible training
-pace labels (2?60 min/mile) with mean and median markers. No testing data is
-read. Mean is the constant minimizing training RMSE; median minimizes training
-MAE. Skewness alone is not the strategy-selection criterion. The context tree
-is retained until the replacement dummy strategy is chosen.
+The script saves `artifacts/pace-distribution.png`: a normal reference bell
+curve in percentage density, with training mean and median markers, using only
+eligible training labels (2-60 min/mile). It is a normal approximation, not the
+empirical distribution. Mean is the constant minimizing training RMSE; median
+minimizes training MAE. The supported dummy regressor uses the mean.

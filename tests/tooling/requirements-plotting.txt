@@ -1,2 +1,2 @@
-# Optional local distribution plots (Python 3.10+).
+# Required evaluation plots and optional distribution plots (Python 3.10+).
 matplotlib>=3.7,<4

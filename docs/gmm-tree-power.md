@@ -1,38 +1,32 @@
-> Current supported comparison: KNN versus `gmm_context_tree` only.
-> The latter fits a GMM on preprocessed continuous workout features and feeds
-> only its membership probabilities to one decision-tree regressor.
+# Power-transformed model comparison
 
-# Selective power transformation experiment
+For running the dashboard and tuning, use the
+[dashboard guide](model-comparison-dashboard.md).
 
-Run `python -u scripts/compare_models.py` from the repository root.
-Output is preserved separately in `artifacts/gmm-tree-power`.
+Current models are KNN, `gmm_context_tree` and `dummy_mean`.
+`gmm_tree_data_validation.py` reuses shared KNN filtering and inserts
+Yeo-Johnson transformation for columns with absolute fitting-data skewness
+above 1. This threshold concerns skewness, not standard deviation.
+Median imputation precedes transformation and StandardScaler follows it.
+Six missing flags are kept untransformed. This is not Min-Max normalization.
 
-This repeats the existing four-model comparison, seed 42 and candidate grids.
-After training-only median imputation, columns with absolute skewness above 1
-receive Yeo-Johnson powers (`standardize=False`), followed by standard scaling.
-Missing indicators remain unchanged. Selection uses internal fitting rows only;
-all preprocessing is refitted on allocated training rows before frozen testing.
-All four models receive the same preprocessing. Labels and data filters are
-unchanged. The previously inspected testing set provides exploratory comparison,
-not an untouched final evaluation. No test outcomes select transformations.
+GMM fits only the six processed continuous columns. Its single decision tree
+receives only membership probabilities, excluding raw context and missing flags.
+The mean dummy regressor predicts the fitting-label mean for validation and
+is refitted on all eligible training labels for final testing. It has no grid.
 
-## Results
+The runner uses identical seed-42 internal 80/20 splits and training-fitted
+preprocessing. It selects by validation RMSE, preserves MAE, refits selected
+models, and evaluates disjoint allocated testing workouts. Candidate grids
+are configurable independently. GMM introduces more tuning dimensions than
+KNN; searches do not necessarily have equal candidate budgets.
 
-Test MAE (min/mile), standard scaling versus selective powers:
+Results live only in local `artifacts/model-comparison-report/result.json`.
+Do not cite a fixed historical score as the current result after new searches.
+The dashboard's first section displays selected validation scores; testing
+metrics remain under `testing_metrics`. The interactive four-line graph uses
+testing predictions and actual labels after filtering.
 
-| Model | Standard | Powers |
-|---|---:|---:|
-| KNN | 1.3289 | 1.2978 |
-| GMM-only tree | 1.5575 | 1.5416 |
-
-The membership-only model improved modestly. KNN remained strongest. Full-training power
-columns: distance_miles, elevation_gain_m, elevation_loss_m, relative_humidity_pct.
-
-Full candidate scores and provenance: [results](../artifacts/gmm-tree-power/result.json).
-
-Code is separated into `gmm_tree_data_validation.py` (shared KNN filtering
-and selective power preprocessing), `gmm_tree_internal_validation.py`
-(training-only selection), and `gmm_tree_model.py` (fitting/prediction).
-
-Comparison orchestration and CLI now live in `scripts/compare_models.py`;
-model fitting and frozen prediction remain in `scripts/models/gmm_tree_model.py`.
+Install [runtime requirements](../tests/tooling/runtime-requirements.txt),
+including Matplotlib, before evaluating. Historical context-only and combined
+context/GMM trees are retired. See [comparison history](gmm-tree-comparison.md).

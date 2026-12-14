@@ -1,3 +1,10 @@
+> Legacy standalone KNN guide. Dashboard users should follow the
+> [dashboard guide](model-comparison-dashboard.md). The dashboard uses its own
+> comparison bundles and consolidated result.json, with power preprocessing and
+> RMSE-based selection. Commands and scores below describe the earlier standalone
+> baseline; its default artifacts have been removed. Runtime dependencies are
+> maintained in [runtime-requirements.txt](../tests/tooling/runtime-requirements.txt).
+
 # Scikit-learn KNN pace baseline
 
 Implementation: [`knn_pace_model.py`](../scripts/models/knn_pace_model.py).

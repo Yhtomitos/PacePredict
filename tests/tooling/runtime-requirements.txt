@@ -1,4 +1,4 @@
-# Base processing uses the standard library.
+# Dataset processing uses the standard library; model runs require packages below.
 # Cloud extraction optionally uses requirements-cloud-benchmark.txt.
 # scikit-learn 1.9.1 requires Python 3.11 or newer.
 scikit-learn==1.7.2; python_version < "3.11"
@@ -7,3 +7,7 @@ joblib==1.6.0
 
 # Evaluation generates the model comparison plot.
 -r requirements-plotting.txt
+
+# Direct numerical imports used by model preprocessing and evaluation.
+numpy>=1.24,<3
+scipy>=1.10,<2
