@@ -1,2 +1,2 @@
 # Required evaluation plots and optional distribution plots (Python 3.10+).
-matplotlib>=3.7,<4
+matplotlib>=3.11.2,<4
