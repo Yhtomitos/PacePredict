@@ -68,6 +68,53 @@ For command-line tuning:
 See the [dashboard guide](docs/model-comparison-dashboard.md) for prerequisites,
 report fields, troubleshooting and evaluation limits.
 
+## Gaussian Mixture Model and tree regression
+
+The `gmm_context_tree` pipeline uses a **Gaussian Mixture Model (GMM)** to
+represent workout context, then feeds its membership probabilities into a
+single scikit-learn `DecisionTreeRegressor` to estimate pace.
+
+```text
+Six workout features ? training-fitted preprocessing ? GMM probabilities
+                    ? one decision-tree regressor ? pace (min/mile)
+```
+
+The GMM sees distance, elevation gain/loss, average heart rate, temperature and
+humidity after median imputation, selective Yeo-Johnson transformation and
+standard scaling. It excludes the six binary missing indicators, IDs,
+coordinates, timestamps and target pace. It is unsupervised: pace labels train
+the downstream tree, not the GMM.
+
+For K components, `predict_proba` supplies K membership probabilities per
+workout. The tree receives **only those probabilities**, not the original
+features. This is one regressor for all workouts, not a separate tree per
+component. Components represent context groups; they are not independently
+validated fitness or effort classes.
+
+### GMM and tree settings
+
+- `components`: candidate numbers of Gaussian components, adjustable in the
+  dashboard. More components allow finer structure but need not improve pace
+  accuracy. The latest report supplies the initial grid; the built-in fallback
+  is `[2, 4]`. The CLI search defaults to `[2, 4, 8]` without a config file.
+- GMM covariance is fixed to `diag`, allowing different variances per feature
+  within each component while omitting within-component cross-covariances.
+- GMM uses `n_init=2`, `reg_covar=1e-5`, and the run seed (42 by default).
+- `tree_grid` controls candidate tree depth and minimum leaf size. The tree
+  uses squared-error splits and predicts its leaf's mean training pace.
+
+Each validation candidate fits preprocessing and the GMM on the internal
+fitting subset only. Component count and tree settings are selected jointly
+by lowest validation RMSE. The chosen pipeline is then refitted on all eligible
+training rows before frozen evaluation on the allocated testing partition.
+Both MAE and RMSE remain recorded. Testing results never select settings.
+
+The training-mean dummy baseline provides a constant reference, and KNN provides
+a separate contextual regression comparison. Check the current report rather
+than assuming that clustering improves accuracy. See the
+[preprocessing guide](docs/gmm-tree-power.md) and
+[dashboard guide](docs/model-comparison-dashboard.md) for details.
+
 ## Evaluation contract
 
 The six predictors are distance, elevation gain/loss, average heart rate,
