@@ -2,7 +2,7 @@
 # Cloud extraction optionally uses requirements-cloud-benchmark.txt.
 # scikit-learn 1.9.1 requires Python 3.11 or newer.
 scikit-learn==1.7.2; python_version < "3.11"
-scikit-learn==1.9.1; python_version >= "3.11"
+scikit-learn==1.10.0; python_version >= "3.11"
 joblib==1.6.0
 
 # Evaluation generates the model comparison plot.
