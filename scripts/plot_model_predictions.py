@@ -73,7 +73,11 @@ def interactive_plot(distance, series, output):
 <title>Interactive pace comparison</title>
 <style>body{font:14px system-ui;margin:12px}canvas{width:100%;height:430px;
  touch-action:none}label{margin-right:15px}#hover{min-height:38px}</style>
-<button id="reset">Reset view</button><span> Wheel: zoom ? Drag: pan</span>
+<button id="reset">Reset view</button>
+<br>
+<span>Wheel: zoom</span>
+<br>
+<span>Drag: pan</span>
 <div id="legend"></div><canvas id="plot"></canvas><div id="hover"></div>
 <script>
 const data=DATA, canvas=document.getElementById('plot');
