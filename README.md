@@ -4,7 +4,7 @@ Compare running-pace estimators locally: distance-weighted KNN, GMM membership
 probabilities followed by one decision-tree regressor, and a training-mean
 DummyRegressor baseline. Pace is measured in minutes per mile.
 
-## Start the dashboard
+## Start the Dashboard
 
 Use Python 3.10+ (Python 3.12 recommended) and Git LFS. From the repository root:
 
@@ -32,7 +32,7 @@ Open http://127.0.0.1:8050. Stop the server with Ctrl+C. If the port is occupied
 use `--port 8051`. To view another complete run, use
 `--report artifacts/another-run/result.json`.
 
-## Compare and tune models
+## Compare and Tune Models
 
 The first chart and table show **selected-candidate validation RMSE**, not
 held-out testing RMSE. Lower is better. MAE and both testing metrics remain in
@@ -68,7 +68,53 @@ For command-line tuning:
 See the [dashboard guide](docs/model-comparison-dashboard.md) for prerequisites,
 report fields, troubleshooting and evaluation limits.
 
-## Gaussian Mixture Model and tree regression
+## K-Nearest Neighbours Regression
+
+The `knn` model estimates pace from similar training workouts using scikit-learn
+`KNeighborsRegressor`. Unlike the GMM/tree pipeline, it operates directly on
+processed workout features and does not use cluster membership probabilities.
+
+```text
+Six workout features ? training-fitted preprocessing + six missing flags
+                    ? nearest training workouts ? weighted pace estimate
+```
+
+Distance, elevation gain/loss, average heart rate, temperature and humidity
+undergo the same median imputation, selective power transformation and standard
+scaling used in the comparison pipeline. Six unscaled missing-value indicators
+are appended, giving KNN 12 inputs. Target pace, user/workout IDs, coordinates
+and timestamps are excluded from the similarity calculation.
+
+The model uses **Euclidean distance** with **inverse-distance weighting**:
+closer workouts contribute more to the predicted average pace. Exact matches
+follow scikit-learn's zero-distance handling. KNN fitting stores training examples
+and their labels after fitting preprocessing; predictions retrieve neighbours
+from those stored examples. No test examples are stored for training.
+
+### KNN Settings and Evaluation
+
+The dashboard's `neighbours` list specifies candidate values for k, such as
+`[15, 25, 50]`. Each value is tested separately; smaller k follows local patterns
+more closely, while larger k generally smooths predictions. The latest saved
+search grid supplies the initial values. The CLI backend also accepts
+`neighbors` and records that normalized spelling. Default CLI candidates are
+`[5, 15, 25, 50]` when no grid is supplied.
+
+Candidate selection minimizes **internal validation RMSE** on the same split
+used by GMM/tree. Preprocessing is fitted on the internal fitting rows only.
+The selected k is then refitted on all eligible allocated training rows and
+scored on the separate testing partition. Both RMSE and MAE are retained in
+result.json. The dashboard's first section shows validation RMSE, while its
+four-line distance plot uses testing predictions and actual testing paces.
+
+The mean dummy baseline indicates whether neighbourhood information improves
+on a constant training-label prediction. Missing heart rate is imputed from
+training data; this does not estimate personal fitness. KNN needs compatible
+local fitted artifacts and retains training examples, so its joblib file should
+not be exposed publicly. Use the current dashboard workflow above; the
+[standalone KNN guide](docs/knn-model.md) describes legacy functionality.
+
+## Gaussian Mixture Model and Decision Tree Regression
 
 The `gmm_context_tree` pipeline uses a **Gaussian Mixture Model (GMM)** to
 represent workout context, then feeds its membership probabilities into a
@@ -91,7 +137,7 @@ features. This is one regressor for all workouts, not a separate tree per
 component. Components represent context groups; they are not independently
 validated fitness or effort classes.
 
-### GMM and tree settings
+### GMM and Decision Tree Settings
 
 - `components`: candidate numbers of Gaussian components, adjustable in the
   dashboard. More components allow finer structure but need not improve pace
@@ -115,7 +161,7 @@ than assuming that clustering improves accuracy. See the
 [preprocessing guide](docs/gmm-tree-power.md) and
 [dashboard guide](docs/model-comparison-dashboard.md) for details.
 
-## Evaluation contract
+## Evaluation Contract
 
 The six predictors are distance, elevation gain/loss, average heart rate,
 temperature and humidity. IDs, timestamps, coordinates and target pace are not
@@ -132,7 +178,7 @@ inspected, and runners may overlap between partitions: results are exploratory,
 not an untouched final evaluation or unseen-runner claim. Measured average HR
 is retrospective and cannot be assumed known before a run.
 
-## Training data
+## Training Data
 
 Retained datasets live under `training-data/model-training/`:
 
@@ -176,7 +222,7 @@ for original datasets, and [test instructions](tests/README.md) for weather
 and stratified splitting commands. Legacy validators target older schemas;
 they do not validate the current summary schema.
 
-## Complete processing locally
+## Complete Processing Locally
 
 From the repository root, run the summary stage with Python 3.10+:
 
@@ -249,9 +295,9 @@ seeded SHA-256 ID ranks select workouts without replacement. See the
 boundaries, missing-value handling, and evaluation limitations. Both partition
 manifests retain per-stratum quotas, source checksum, and feature order.
 
-## Validation and tests
+## Validation and Tests
 
-### Direct cloud ERA5 benchmark
+### Direct Cloud ERA5 Benchmark
 
 For download-by-download processing with minimal retained storage, run:
 
@@ -317,7 +363,7 @@ python -B -m unittest discover -s tests -v
 
 Static-analysis tools and CI instructions are documented in [tests/README.md](tests/README.md).
 
-## Pace distribution and dummy baseline
+## Pace Distribution and Dummy Baseline
 
 ```powershell
 python -m pip install -r tests/tooling/requirements-plotting.txt
