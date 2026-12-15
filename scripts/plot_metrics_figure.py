@@ -19,7 +19,7 @@ testing = [report["testing_metrics"][m]["rmse_min_per_mile"] for m in models]
 x = np.arange(len(models))
 fig, ax = plt.subplots(figsize=(7, 3.8), layout="constrained")
 for offset, values, name, color in [
-    (-0.19, validation, "Validation", "#527fa3"), 
+    (-0.19, validation, "Validation", "#527fa3"),
     (0.19, testing, "Test", "#d48142"),
 ]:
     bars = ax.bar(x + offset, values, 0.36, label=name, color=color)
