@@ -7,10 +7,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-report = json.loads(Path("artifacts/model-comparison-report/result.json").read_text())
+report = json.loads(
+    Path("artifacts/model-comparison-report/result.json").read_text()
+)
 models = ["knn", "gmm_context_tree", "dummy_mean"]
 labels = ["KNN", "GMM + tree", "Training mean"]
-validation = [report["validation"]["selected"][m]["rmse_min_per_mile"] for m in models]
+validation = [
+    report["validation"]["selected"][m]["rmse_min_per_mile"] for m in models
+]
 testing = [report["testing_metrics"][m]["rmse_min_per_mile"] for m in models]
 x = np.arange(len(models))
 fig, ax = plt.subplots(figsize=(7, 3.8), layout="constrained")
