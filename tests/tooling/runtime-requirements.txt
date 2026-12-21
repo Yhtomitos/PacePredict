@@ -9,5 +9,5 @@ joblib==1.6.0
 -r requirements-plotting.txt
 
 # Direct numerical imports used by model preprocessing and evaluation.
-numpy>=1.24,<3
+numpy>=2.5.5,<3
 scipy>=1.10,<2
